@@ -860,12 +860,20 @@ sensitive create/payment operations.
 
 ## Admin
 
+-   `POST /api/v1/auth/admin/login`
 -   `GET /api/v1/admin/overview`
 -   `GET /api/v1/admin/users`
--   `PATCH /api/v1/admin/users/:id/status`
--   `GET /api/v1/admin/doctors/pending`
--   `POST /api/v1/admin/doctors/:id/verify`
+-   `PATCH /api/v1/admin/users/:id/status` (body: status, reason)
+-   `GET /api/v1/admin/doctors/verifications`
+-   `POST /api/v1/admin/doctors/verifications/:id/decision` (body:
+    decision, reason)
+-   `GET /api/v1/admin/reviews`
+-   `PATCH /api/v1/admin/reviews/:id` (body: status, reason)
+-   `GET /api/v1/admin/appointments`
 -   `GET /api/v1/admin/audit-logs`
+
+Response shapes are defined in `apps/admin/src/api/types.ts`. Every
+admin write needs a reason and writes an audit-log row.
 
 All endpoints require explicit authentication and authorization
 policies. A doctor must not access a patient record merely by guessing
@@ -1009,9 +1017,9 @@ Doctor bottom tabs: 1. Dashboard 2. Appointments 3. Patients 4. Schedule
 
 # 13. Admin Dashboard
 
-Build a separate web dashboard using React + TypeScript (for example,
-Vite + React). It is not necessary to put the admin interface inside the
-patient mobile app.
+Build a separate web dashboard using React + TypeScript with Vite
+(`apps/admin`). It is not necessary to put the admin interface inside
+the patient mobile app.
 
 Admin modules: - Overview and operational metrics. - User management. -
 Doctor application and credential verification. - Clinic and specialty
