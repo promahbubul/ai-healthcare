@@ -1,13 +1,20 @@
+import AdminPanelSettingsOutlinedIcon from '@mui/icons-material/AdminPanelSettingsOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
 import EventNoteOutlinedIcon from '@mui/icons-material/EventNoteOutlined';
 import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
+import LibraryBooksOutlinedIcon from '@mui/icons-material/LibraryBooksOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import LogoutIcon from '@mui/icons-material/Logout';
 import MenuIcon from '@mui/icons-material/Menu';
 import MonitorHeartOutlinedIcon from '@mui/icons-material/MonitorHeartOutlined';
+import NotificationsOutlinedIcon from '@mui/icons-material/NotificationsOutlined';
 import PeopleAltOutlinedIcon from '@mui/icons-material/PeopleAltOutlined';
 import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
+import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
+import StoreOutlinedIcon from '@mui/icons-material/StoreOutlined';
+import SupportAgentOutlinedIcon from '@mui/icons-material/SupportAgentOutlined';
+import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import VerifiedUserOutlinedIcon from '@mui/icons-material/VerifiedUserOutlined';
 import {
   AppBar,
@@ -22,6 +29,7 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  ListSubheader,
   Stack,
   Toolbar,
   Tooltip,
@@ -38,21 +46,50 @@ import { useAuth } from '@/auth';
 
 const WIDTH = 248;
 
-type NavItem = { to: string; label: string; icon: ReactNode; badge?: 'verifications' | 'reviews' };
-const NAV: NavItem[] = [
-  { to: '/', label: 'Overview', icon: <DashboardOutlinedIcon /> },
-  { to: '/users', label: 'Users', icon: <PeopleAltOutlinedIcon /> },
-  { to: '/doctors', label: 'Doctor verification', icon: <VerifiedUserOutlinedIcon />, badge: 'verifications' },
-  { to: '/reviews', label: 'Review moderation', icon: <RateReviewOutlinedIcon />, badge: 'reviews' },
-  { to: '/appointments', label: 'Appointments', icon: <EventNoteOutlinedIcon /> },
-  { to: '/audit', label: 'Audit log', icon: <FactCheckOutlinedIcon /> },
+type BadgeKey = 'verifications' | 'reviews' | 'tickets' | 'incidents';
+type NavItem = { to: string; label: string; icon: ReactNode; badge?: BadgeKey };
+const NAV: { group: string | null; items: NavItem[] }[] = [
+  { group: null, items: [{ to: '/', label: 'Overview', icon: <DashboardOutlinedIcon /> }] },
+  {
+    group: 'Operations',
+    items: [
+      { to: '/users', label: 'Users', icon: <PeopleAltOutlinedIcon /> },
+      { to: '/appointments', label: 'Appointments', icon: <EventNoteOutlinedIcon /> },
+      { to: '/support', label: 'Support tickets', icon: <SupportAgentOutlinedIcon />, badge: 'tickets' },
+      { to: '/clinics', label: 'Clinics & specialties', icon: <StoreOutlinedIcon /> },
+    ],
+  },
+  {
+    group: 'Trust & safety',
+    items: [
+      { to: '/doctors', label: 'Doctor verification', icon: <VerifiedUserOutlinedIcon />, badge: 'verifications' },
+      { to: '/reviews', label: 'Review moderation', icon: <RateReviewOutlinedIcon />, badge: 'reviews' },
+    ],
+  },
+  {
+    group: 'AI',
+    items: [
+      { to: '/ai/incidents', label: 'Safety incidents', icon: <ReportProblemOutlinedIcon />, badge: 'incidents' },
+      { to: '/ai/sources', label: 'Knowledge sources', icon: <LibraryBooksOutlinedIcon /> },
+    ],
+  },
+  {
+    group: 'Configuration',
+    items: [
+      { to: '/notifications', label: 'Notification templates', icon: <NotificationsOutlinedIcon /> },
+      { to: '/settings', label: 'Feature flags & settings', icon: <TuneOutlinedIcon /> },
+      { to: '/roles', label: 'Roles & permissions', icon: <AdminPanelSettingsOutlinedIcon /> },
+      { to: '/audit', label: 'Audit log', icon: <FactCheckOutlinedIcon /> },
+    ],
+  },
 ];
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { data } = useOverview();
   const { pathname } = useLocation();
-  const count = (b?: NavItem['badge']) =>
-    b === 'verifications' ? data?.totals.pendingVerifications : b === 'reviews' ? data?.totals.flaggedReviews : undefined;
+  const t = data?.totals;
+  const count = (b?: BadgeKey) =>
+    !t || !b ? 0 : { verifications: t.pendingVerifications, reviews: t.flaggedReviews, tickets: t.openTickets, incidents: t.openIncidents }[b];
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -68,30 +105,44 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </Box>
       </Toolbar>
       <Divider />
-      <List component="nav" aria-label="Main" sx={{ px: 1, py: 1.5 }}>
-        {NAV.map((item) => {
-          const active = item.to === '/' ? pathname === '/' : pathname.startsWith(item.to);
-          const n = count(item.badge);
-          return (
-            <ListItemButton
-              key={item.to}
-              component={NavLink}
-              to={item.to}
-              end={item.to === '/'}
-              onClick={onNavigate}
-              selected={active}
-              aria-current={active ? 'page' : undefined}
-              sx={{ borderRadius: 2, mb: 0.5 }}>
-              <ListItemIcon sx={{ minWidth: 40 }}>
-                <Badge color="error" badgeContent={n || 0} max={99}>
-                  {item.icon}
-                </Badge>
-              </ListItemIcon>
-              <ListItemText primary={item.label} />
-            </ListItemButton>
-          );
-        })}
-      </List>
+      <Box component="nav" aria-label="Main" sx={{ overflowY: 'auto' }}>
+        {NAV.map((section) => (
+          <List
+            key={section.group ?? 'top'}
+            dense
+            sx={{ px: 1, py: 0.5 }}
+            subheader={
+              section.group ? (
+                <ListSubheader disableSticky sx={{ lineHeight: '32px', bgcolor: 'transparent', fontWeight: 700, letterSpacing: 0.3 }}>
+                  {section.group}
+                </ListSubheader>
+              ) : undefined
+            }>
+            {section.items.map((item) => {
+              const active = item.to === '/' ? pathname === '/' : pathname.startsWith(item.to);
+              const n = count(item.badge);
+              return (
+                <ListItemButton
+                  key={item.to}
+                  component={NavLink}
+                  to={item.to}
+                  end={item.to === '/'}
+                  onClick={onNavigate}
+                  selected={active}
+                  aria-current={active ? 'page' : undefined}
+                  sx={{ borderRadius: 2, mb: 0.25 }}>
+                  <ListItemIcon sx={{ minWidth: 40 }}>
+                    <Badge color="error" badgeContent={n} max={99}>
+                      {item.icon}
+                    </Badge>
+                  </ListItemIcon>
+                  <ListItemText primary={item.label} />
+                </ListItemButton>
+              );
+            })}
+          </List>
+        ))}
+      </Box>
       <Box sx={{ flexGrow: 1 }} />
       <Typography variant="caption" color="text.secondary" sx={{ px: 2.5, pb: 2 }}>
         Clinical records are not shown here. Access to patient data is logged.

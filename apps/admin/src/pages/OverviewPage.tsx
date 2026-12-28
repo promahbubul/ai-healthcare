@@ -3,6 +3,8 @@ import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlin
 import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined';
 import LocalHospitalOutlinedIcon from '@mui/icons-material/LocalHospitalOutlined';
 import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
+import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
+import SupportAgentOutlinedIcon from '@mui/icons-material/SupportAgentOutlined';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import VerifiedUserOutlinedIcon from '@mui/icons-material/VerifiedUserOutlined';
 import {
@@ -189,9 +191,11 @@ export function OverviewPage() {
       <QueryState loading={q.isPending} error={q.error} onRetry={() => q.refetch()}>
         {q.data && t ? (
           <Stack spacing={3}>
-            <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' } }}>
+            <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' } }}>
               <Stat label="Pending doctor verifications" value={t.pendingVerifications} icon={<VerifiedUserOutlinedIcon />} to="/doctors" attention={t.pendingVerifications > 0} />
               <Stat label="Flagged reviews" value={t.flaggedReviews} icon={<RateReviewOutlinedIcon />} to="/reviews" attention={t.flaggedReviews > 0} />
+              <Stat label="Open AI safety incidents" value={t.openIncidents} icon={<ReportProblemOutlinedIcon />} to="/ai/incidents" attention={t.openIncidents > 0} />
+              <Stat label="Open support tickets" value={t.openTickets} icon={<SupportAgentOutlinedIcon />} to="/support" attention={t.openTickets > 0} />
               <Stat label="Appointments today" value={t.appointmentsToday} icon={<EventAvailableOutlinedIcon />} to="/appointments" />
               <Stat label="Patients" value={t.patients} icon={<GroupOutlinedIcon />} to="/users" />
               <Stat label="Verified doctors" value={t.doctors} icon={<LocalHospitalOutlinedIcon />} to="/users" />

@@ -1,7 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from './endpoints';
-import type { ModerateReview, SetUserStatus, VerifyDecision } from './types';
+import type {
+  AiSourceInput,
+  Clinic,
+  ClinicInput,
+  FlagUpdate,
+  IncidentUpdate,
+  ModerateReview,
+  Permission,
+  SetUserStatus,
+  SpecialtyInput,
+  SystemSettings,
+  TemplateInput,
+  TicketUpdate,
+  VerifyDecision,
+} from './types';
 
 export const keys = {
   overview: ['overview'] as const,
@@ -10,6 +24,15 @@ export const keys = {
   reviews: ['reviews'] as const,
   appointments: ['appointments'] as const,
   audit: ['audit'] as const,
+  specialties: ['specialties'] as const,
+  clinics: ['clinics'] as const,
+  tickets: ['tickets'] as const,
+  sources: ['sources'] as const,
+  incidents: ['incidents'] as const,
+  templates: ['templates'] as const,
+  roles: ['roles'] as const,
+  flags: ['flags'] as const,
+  settings: ['settings'] as const,
 };
 
 export const useOverview = () => useQuery({ queryKey: keys.overview, queryFn: api.overview });
@@ -18,6 +41,15 @@ export const useVerifications = () => useQuery({ queryKey: keys.verifications, q
 export const useReviews = () => useQuery({ queryKey: keys.reviews, queryFn: api.reviews });
 export const useAppointments = () => useQuery({ queryKey: keys.appointments, queryFn: api.appointments });
 export const useAuditLogs = () => useQuery({ queryKey: keys.audit, queryFn: api.auditLogs });
+export const useSpecialties = () => useQuery({ queryKey: keys.specialties, queryFn: api.specialties });
+export const useClinics = () => useQuery({ queryKey: keys.clinics, queryFn: api.clinics });
+export const useTickets = () => useQuery({ queryKey: keys.tickets, queryFn: api.tickets });
+export const useSources = () => useQuery({ queryKey: keys.sources, queryFn: api.sources });
+export const useIncidents = () => useQuery({ queryKey: keys.incidents, queryFn: api.incidents });
+export const useTemplates = () => useQuery({ queryKey: keys.templates, queryFn: api.templates });
+export const useRoles = () => useQuery({ queryKey: keys.roles, queryFn: api.roles });
+export const useFlags = () => useQuery({ queryKey: keys.flags, queryFn: api.flags });
+export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: api.settings });
 
 /** every admin action changes the audit log and the overview counts too */
 function useAfterAction(...extra: (readonly string[])[]) {
@@ -38,4 +70,62 @@ export function useVerifyDoctor() {
 export function useModerateReview() {
   const after = useAfterAction(keys.reviews);
   return useMutation({ mutationFn: ({ id, ...body }: ModerateReview & { id: string }) => api.moderateReview(id, body), onSuccess: after });
+}
+
+export function useSaveSpecialty() {
+  const after = useAfterAction(keys.specialties);
+  return useMutation({ mutationFn: ({ id, ...body }: SpecialtyInput & { id: string | null }) => api.saveSpecialty(id, body), onSuccess: after });
+}
+
+export function useSaveClinic() {
+  const after = useAfterAction(keys.clinics);
+  return useMutation({ mutationFn: ({ id, ...body }: ClinicInput & { id: string | null }) => api.saveClinic(id, body), onSuccess: after });
+}
+
+export function useSetClinicStatus() {
+  const after = useAfterAction(keys.clinics);
+  return useMutation({ mutationFn: (v: { id: string; status: Clinic['status']; reason: string }) => api.setClinicStatus(v.id, v.status, v.reason), onSuccess: after });
+}
+
+export function useUpdateTicket() {
+  const after = useAfterAction(keys.tickets);
+  return useMutation({ mutationFn: ({ id, ...body }: TicketUpdate & { id: string }) => api.updateTicket(id, body), onSuccess: after });
+}
+
+export function useAddSource() {
+  const after = useAfterAction(keys.sources);
+  return useMutation({ mutationFn: (body: AiSourceInput) => api.addSource(body), onSuccess: after });
+}
+
+export function useReviewSource() {
+  const after = useAfterAction(keys.sources);
+  return useMutation({
+    mutationFn: (v: { id: string; status: 'approved' | 'retired'; reviewer: string; reason: string }) => api.reviewSource(v.id, v.status, v.reviewer, v.reason),
+    onSuccess: after,
+  });
+}
+
+export function useUpdateIncident() {
+  const after = useAfterAction(keys.incidents);
+  return useMutation({ mutationFn: ({ id, body }: { id: string; body: IncidentUpdate }) => api.updateIncident(id, body), onSuccess: after });
+}
+
+export function useSaveTemplate() {
+  const after = useAfterAction(keys.templates);
+  return useMutation({ mutationFn: ({ id, ...body }: TemplateInput & { id: string }) => api.saveTemplate(id, body), onSuccess: after });
+}
+
+export function useSetRolePermissions() {
+  const after = useAfterAction(keys.roles);
+  return useMutation({ mutationFn: (v: { id: string; permissions: Permission[]; reason: string }) => api.setRolePermissions(v.id, v.permissions, v.reason), onSuccess: after });
+}
+
+export function useUpdateFlag() {
+  const after = useAfterAction(keys.flags);
+  return useMutation({ mutationFn: ({ key, ...body }: FlagUpdate & { key: string }) => api.updateFlag(key, body), onSuccess: after });
+}
+
+export function useSaveSettings() {
+  const after = useAfterAction(keys.settings);
+  return useMutation({ mutationFn: (v: { settings: SystemSettings; reason: string }) => api.saveSettings(v.settings, v.reason), onSuccess: after });
 }

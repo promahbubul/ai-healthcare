@@ -20,18 +20,24 @@ To use the real backend, copy `.env.example` to `.env` and set `VITE_API_URL`
 
 ## Pages
 
-| Page | What it does |
-| --- | --- |
-| Overview | Counts that need attention, appointments by outcome, sign-ups |
-| Users | Search and filter patients, doctors and admins; suspend or reactivate with a reason |
-| Doctor verification | Compare the application with what AI read from the BMDC certificate (§4.14). AI only flags; the admin approves or rejects |
-| Review moderation | Flagged reviews from AI, rules and doctor reports (§4.15); publish or hide with a reason |
-| Appointments | Monitor bookings by day and status; patients are masked and no clinical text is shown |
-| Audit log | Every admin action with who, when, target and reason |
+| Group | Page | What it does |
+| --- | --- | --- |
+| | Overview | Counts that need attention, appointments by outcome, sign-ups |
+| Operations | Users | Search and filter patients, doctors and admins; suspend or reactivate with a reason |
+| | Appointments | Monitor bookings by day and status; patients are masked and no clinical text is shown |
+| | Support tickets | Questions, problems and appointment disputes: assign, reply, resolve, reopen |
+| | Clinics & specialties | Add and edit clinics (activate / deactivate with a reason) and specialties (English + Bangla names, shown or hidden) |
+| Trust & safety | Doctor verification | Compare the application with what AI read from the BMDC certificate (§4.14). AI only flags; the admin approves or rejects |
+| | Review moderation | Flagged reviews from AI, rules and doctor reports (§4.15); publish or hide with a reason |
+| AI | Safety incidents | Unsafe or wrong AI answers (§4.7), critical first; investigate, then resolve with root cause and action |
+| | Knowledge sources | The reviewed library AI answers from (§4.2). New sources are drafts until a named clinician approves them; retire old ones |
+| Configuration | Notification templates | Push, SMS and email text in English and Bangla with placeholder checks, live preview and SMS part counter |
+| | Feature flags & settings | Gradual rollout per feature (§4.16); phase 3 AI features need a recorded clinical sign-off. App-wide values like OTP expiry and the emergency hotline |
+| | Roles & permissions | What each admin role can do; sensitive permissions need an extra confirmation; super admin is locked |
+| | Audit log | Every admin action with who, when, target and reason |
 
-Not built yet (readme §13): clinics and specialties, support tickets, AI
-knowledge sources, AI safety incidents, notification templates, roles and
-permissions, feature flags.
+Every write asks for a reason and is written to the audit log. The backend must
+check permissions on every request; hiding a page in this UI is not access control.
 
 ## Scripts
 

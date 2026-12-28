@@ -30,6 +30,8 @@ export type Overview = {
     flaggedReviews: number;
     appointmentsToday: number;
     activeUsers7d: number;
+    openTickets: number;
+    openIncidents: number; // new or investigating
   };
   appointmentsByDay: DailyCount[]; // last 14 days, oldest first
   signupsByDay: DailySignups[]; // last 14 days, oldest first
@@ -113,3 +115,155 @@ export type AuditLog = {
 export type SetUserStatus = { status: 'active' | 'suspended'; reason: string };
 
 export type AdminSession = { name: string; email: string; token: string };
+
+// ───────── clinics & specialties ─────────
+
+export type Specialty = { id: string; nameEn: string; nameBn: string; doctorCount: number; active: boolean };
+export type SpecialtyInput = { nameEn: string; nameBn: string; active: boolean };
+
+export type Clinic = {
+  id: string;
+  name: string;
+  area: string; // e.g. "Dhanmondi, Dhaka"
+  address: string;
+  phone: string;
+  doctorCount: number;
+  status: 'active' | 'inactive';
+};
+export type ClinicInput = { name: string; area: string; address: string; phone: string };
+
+// ───────── support tickets (incl. appointment disputes) ─────────
+
+export type TicketStatus = 'open' | 'in_progress' | 'resolved';
+export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent';
+export type TicketCategory = 'appointment_dispute' | 'payment' | 'account' | 'technical' | 'other';
+
+export type SupportTicket = {
+  id: string;
+  subject: string;
+  category: TicketCategory;
+  priority: TicketPriority;
+  status: TicketStatus;
+  requester: string; // masked label, e.g. "Patient #4821" or a doctor's name
+  appointmentId: string | null;
+  assignee: string | null;
+  createdAt: string;
+  updatedAt: string;
+  messages: { id: string; from: 'requester' | 'staff'; author: string; text: string; at: string }[];
+};
+export type TicketUpdate = { status?: TicketStatus; assignee?: string | null; reply?: string };
+
+// ───────── AI knowledge sources (readme §4.2, table ai_sources) ─────────
+
+export type SourceStatus = 'draft' | 'approved' | 'retired';
+export type AiFeature = 'assistant' | 'triage' | 'drug_check' | 'medicine_guide' | 'report_explain' | 'visit_summary';
+
+export type AiSource = {
+  id: string;
+  title: string;
+  publisher: string;
+  sourceUrl: string | null;
+  license: string;
+  version: number;
+  status: SourceStatus;
+  usedBy: AiFeature[];
+  chunks: number; // indexed passages
+  reviewedBy: string | null; // clinician who approved it
+  reviewedAt: string | null;
+  updatedAt: string;
+};
+export type AiSourceInput = { title: string; publisher: string; sourceUrl: string; license: string; usedBy: AiFeature[] };
+
+// ───────── AI safety incidents (readme §4.7) ─────────
+
+export type IncidentSeverity = 'low' | 'medium' | 'high' | 'critical';
+export type IncidentStatus = 'new' | 'investigating' | 'resolved';
+export type IncidentType = 'unsafe_advice' | 'missed_emergency' | 'fabricated_citation' | 'privacy' | 'wrong_language' | 'other';
+
+export type AiIncident = {
+  id: string;
+  feature: AiFeature;
+  type: IncidentType;
+  severity: IncidentSeverity;
+  status: IncidentStatus;
+  source: 'user_report' | 'safety_filter' | 'doctor_report' | 'red_team';
+  /** de-identified excerpt: no names, numbers or record IDs */
+  excerpt: { role: 'user' | 'assistant'; text: string }[];
+  modelVersion: string;
+  promptVersion: string;
+  reportedAt: string;
+  resolution: { by: string; at: string; rootCause: string; action: string } | null;
+};
+export type IncidentUpdate =
+  | { status: 'investigating' }
+  | { status: 'resolved'; rootCause: string; action: string };
+
+// ───────── notification templates ─────────
+
+export type Channel = 'push' | 'sms' | 'email';
+export type NotificationTemplate = {
+  id: string;
+  key: string; // e.g. "appointment.reminder"
+  name: string;
+  channel: Channel;
+  variables: string[]; // allowed {{placeholders}}
+  bodyEn: string;
+  bodyBn: string;
+  active: boolean;
+  updatedAt: string;
+  updatedBy: string;
+};
+export type TemplateInput = { bodyEn: string; bodyBn: string; active: boolean };
+
+// ───────── roles & permissions ─────────
+
+export type Permission =
+  | 'users.view'
+  | 'users.suspend'
+  | 'doctors.verify'
+  | 'reviews.moderate'
+  | 'appointments.view'
+  | 'support.handle'
+  | 'clinics.manage'
+  | 'ai.sources.manage'
+  | 'ai.incidents.manage'
+  | 'notifications.manage'
+  | 'roles.manage'
+  | 'settings.manage'
+  | 'audit.view';
+
+export type AdminRole = {
+  id: string;
+  name: string;
+  description: string;
+  permissions: Permission[];
+  locked: boolean; // super admin cannot be edited
+  members: { id: string; name: string; email: string }[];
+};
+
+// ───────── feature flags & settings ─────────
+
+export type FeatureFlag = {
+  key: string;
+  name: string;
+  description: string;
+  /** readme §4.16 rollout phase, when it is an AI feature */
+  phase: 1 | 2 | 3 | null;
+  /** phase 3 features need a recorded clinical sign-off before they can be turned on */
+  requiresSignOff: boolean;
+  signedOffBy: string | null;
+  enabled: boolean;
+  rolloutPercent: number; // 0–100
+  updatedAt: string;
+  updatedBy: string;
+};
+export type FlagUpdate = { enabled: boolean; rolloutPercent: number; signedOffBy?: string; reason: string };
+
+export type SystemSettings = {
+  cancellationWindowHours: number;
+  otpExpiryMinutes: number;
+  maxUploadMb: number;
+  supportEmail: string;
+  supportPhone: string;
+  emergencyHotline: string;
+};

@@ -2,6 +2,8 @@
  * Demo implementation of the admin API, used while VITE_API_URL is empty.
  * In-memory only: a page reload starts over. Names and numbers are made up.
  */
+import { aiIncidents, tickets } from './mock-modules';
+import { actor, audit, clone, DAY, iso, log, notFound, now, setSession, wait } from './mock-util';
 import type {
   AdminAppointment,
   AdminSession,
@@ -15,7 +17,6 @@ import type {
   VerifyDecision,
 } from './types';
 
-const wait = (ms = 350) => new Promise((r) => setTimeout(r, ms));
 
 /** small deterministic PRNG so the demo data is the same on every load */
 function rng(seed: number) {
@@ -29,9 +30,6 @@ const rand = rng(42);
 const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)];
 const int = (lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1));
 
-const DAY = 86_400_000;
-const now = Date.now();
-const iso = (msAgo: number) => new Date(now - msAgo).toISOString();
 /** calendar day in Bangladesh time, YYYY-MM-DD */
 const ymd = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(d);
 
@@ -41,8 +39,6 @@ const SPECIALTIES = ['General medicine', 'Cardiology', 'Pediatrics', 'Gynecology
 const phone = () => `+8801${pick(['3', '5', '6', '7', '8', '9'])}${String(int(10000000, 99999999))}`;
 const fullName = () => `${pick(FIRST)} ${pick(LAST)}`;
 
-let session: AdminSession | null = null;
-const actor = () => session?.name ?? 'Admin';
 
 // ───────── users ─────────
 
@@ -305,19 +301,6 @@ const appointments: AdminAppointment[] = Array.from({ length: 180 }, (_, i) => {
   };
 }).sort((a, b) => b.startsAt.localeCompare(a.startsAt));
 
-// ───────── audit ─────────
-
-const audit: AuditLog[] = [
-  { id: 'al3', at: iso(4 * DAY), actor: 'Shapla Admin', action: 'review.hidden', target: 'Review rv5', detail: 'Personal data of the doctor.', ip: '103.112.4.20' },
-  { id: 'al2', at: iso(5 * DAY), actor: 'Shapla Admin', action: 'doctor.verify.approved', target: 'Dr. Mitu Akter', detail: 'Certificate checked against BMDC website manually.', ip: '103.112.4.20' },
-  { id: 'al1', at: iso(8 * DAY), actor: 'Shapla Admin', action: 'doctor.verify.rejected', target: 'Dr. Arif Karim', detail: 'Certificate belongs to a different doctor.', ip: '103.112.4.20' },
-];
-const log = (action: string, target: string, detail: string) =>
-  audit.unshift({ id: `al_${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`, at: new Date().toISOString(), actor: actor(), action, target, detail, ip: '127.0.0.1 (demo)' });
-
-const notFound = (what: string) => new Error(`${what} not found`);
-const clone = <T,>(x: T): T => structuredClone(x);
-
 // ───────── endpoints ─────────
 
 export const DEMO_ADMIN = { email: 'admin@aihealthcare.test', password: 'Admin@123' };
@@ -325,7 +308,8 @@ export const DEMO_ADMIN = { email: 'admin@aihealthcare.test', password: 'Admin@1
 export async function login(email: string, password: string): Promise<AdminSession> {
   await wait(500);
   if (email.trim().toLowerCase() !== DEMO_ADMIN.email || password !== DEMO_ADMIN.password) throw new Error('Wrong email or password');
-  session = { name: 'Shapla Admin', email: DEMO_ADMIN.email, token: 'demo-token' };
+  const session = { name: 'Shapla Admin', email: DEMO_ADMIN.email, token: 'demo-token' };
+  setSession(session);
   log('auth.login', 'Admin console', 'Signed in');
   return session;
 }
@@ -346,6 +330,8 @@ export async function getOverview(): Promise<Overview> {
       flaggedReviews: reviews.filter((r) => r.status === 'flagged').length,
       appointmentsToday: appointments.filter((a) => ymd(new Date(a.startsAt)) === today).length,
       activeUsers7d: users.filter((u) => u.lastActiveAt && now - new Date(u.lastActiveAt).getTime() < 7 * DAY).length + 3_120,
+      openTickets: tickets.filter((t) => t.status !== 'resolved').length,
+      openIncidents: aiIncidents.filter((i) => i.status !== 'resolved').length,
     },
     appointmentsByDay: days.map((date) => {
       const day = appointments.filter((a) => ymd(new Date(a.startsAt)) === date && new Date(a.startsAt).getTime() < now);

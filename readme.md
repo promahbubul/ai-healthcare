@@ -871,6 +871,22 @@ sensitive create/payment operations.
 -   `PATCH /api/v1/admin/reviews/:id` (body: status, reason)
 -   `GET /api/v1/admin/appointments`
 -   `GET /api/v1/admin/audit-logs`
+-   `GET|POST /api/v1/admin/specialties`, `PATCH .../specialties/:id`
+-   `GET|POST /api/v1/admin/clinics`, `PATCH .../clinics/:id`,
+    `PATCH .../clinics/:id/status` (body: status, reason)
+-   `GET /api/v1/admin/support/tickets`,
+    `PATCH .../support/tickets/:id` (body: status, assignee, reply)
+-   `GET|POST /api/v1/admin/ai/sources`,
+    `POST .../ai/sources/:id/review` (body: status, reviewer, reason)
+-   `GET /api/v1/admin/ai/incidents`, `PATCH .../ai/incidents/:id`
+    (body: status, rootCause, action)
+-   `GET /api/v1/admin/notification-templates`,
+    `PATCH .../notification-templates/:id`
+-   `GET /api/v1/admin/roles`, `PATCH .../roles/:id` (body: permissions,
+    reason)
+-   `GET /api/v1/admin/feature-flags`, `PATCH .../feature-flags/:key`
+    (body: enabled, rolloutPercent, signedOffBy, reason)
+-   `GET|PATCH /api/v1/admin/settings`
 
 Response shapes are defined in `apps/admin/src/api/types.ts`. Every
 admin write needs a reason and writes an audit-log row.
