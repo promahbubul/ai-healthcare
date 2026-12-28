@@ -15,6 +15,7 @@ import type {
   AfterVisitSummary,
   CreateReviewRequest,
   CreateReviewResponse,
+  CreateTicketRequest,
   DrugCheckRequest,
   DrugCheckResponse,
   DrugFinding,
@@ -28,7 +29,10 @@ import type {
   MedicineGuideResponse,
   MedicineSearchResponse,
   MyReview,
+  Paginated,
   Specialty,
+  SupportTicket,
+  SupportTicketDetail,
   SubmitIntakeResponse,
   TriageRequest,
   TriageResponse,
@@ -499,4 +503,98 @@ export async function createReview(req: CreateReviewRequest): Promise<CreateRevi
       ? { bn: 'আপনার রিভিউ যাচাইয়ের পর প্রকাশ করা হবে।', en: 'Your review will be published after a check.' }
       : { bn: 'আপনার রিভিউ প্রকাশিত হয়েছে।', en: 'Your review is published.' },
   };
+}
+
+// ───────── Support tickets ─────────
+
+const MAX_OPEN_TICKETS = 10;
+const HOUR = 3_600_000;
+const ago = (h: number) => new Date(Date.now() - h * HOUR).toISOString();
+
+const tickets: SupportTicketDetail[] = [
+  {
+    id: 'tk_demo1',
+    category: 'PAYMENT',
+    subject: 'Charged 800 but the profile says 700',
+    body: 'I booked an in-person visit. The doctor profile showed 700 taka but 800 was taken from my bKash.',
+    status: 'RESOLVED',
+    priority: 'MEDIUM',
+    appointmentId: null,
+    firstResponseAt: ago(70),
+    resolvedAt: ago(70),
+    closedAt: null,
+    lastActivityAt: ago(70),
+    createdAt: ago(74),
+    messages: [
+      {
+        id: 'tm_demo1',
+        fromStaff: true,
+        body: 'Sorry about that. The video fee is 800 and in-person is 700. We have refunded the 100 taka difference to your bKash.',
+        createdAt: ago(70),
+      },
+    ],
+  },
+];
+
+const summaryOf = ({ messages: _m, ...t }: SupportTicketDetail): SupportTicket => t;
+
+function ticketOrThrow(id: string) {
+  const t = tickets.find((x) => x.id === id);
+  if (!t) throw notFound('Ticket');
+  return t;
+}
+
+export async function listTickets(): Promise<Paginated<SupportTicket>> {
+  await wait(400);
+  const items = [...tickets].sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt)).map(summaryOf);
+  return { items, meta: { page: 1, pageSize: 50, total: items.length, totalPages: 1 } };
+}
+
+export async function getTicket(id: string): Promise<SupportTicketDetail> {
+  await wait(300);
+  return structuredClone(ticketOrThrow(id));
+}
+
+export async function createTicket(req: CreateTicketRequest): Promise<SupportTicket> {
+  await wait(800);
+  const subject = req.subject.trim();
+  const body = req.body.trim();
+  if (subject.length < 3 || body.length < 10) throw new ApiError(400, 'VALIDATION_ERROR', 'Request validation failed');
+  if (tickets.filter((t) => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length >= MAX_OPEN_TICKETS) {
+    throw new ApiError(409, 'TOO_MANY_OPEN_TICKETS', `You already have ${MAX_OPEN_TICKETS} open tickets`);
+  }
+  if (req.appointmentId) appointmentOrThrow(req.appointmentId);
+  const now = new Date().toISOString();
+  const t: SupportTicketDetail = {
+    id: `tk_${Date.now().toString(36)}`,
+    category: req.category,
+    subject,
+    body,
+    status: 'OPEN',
+    priority: req.category === 'PRIVACY' ? 'HIGH' : 'MEDIUM',
+    appointmentId: req.appointmentId ?? null,
+    firstResponseAt: null,
+    resolvedAt: null,
+    closedAt: null,
+    lastActivityAt: now,
+    createdAt: now,
+    messages: [],
+  };
+  tickets.push(t);
+  return summaryOf(t);
+}
+
+export async function replyToTicket(id: string, body: string): Promise<SupportTicketDetail> {
+  await wait(500);
+  const t = ticketOrThrow(id);
+  if (t.status === 'CLOSED') throw new ApiError(409, 'TICKET_CLOSED', 'This ticket is closed. Please open a new one.');
+  const now = new Date().toISOString();
+  t.messages.push({ id: `tm_${Date.now().toString(36)}`, fromStaff: false, body: body.trim(), createdAt: now });
+  t.lastActivityAt = now;
+  // replying to a resolved ticket reopens it (same as the backend)
+  if (t.status === 'RESOLVED') {
+    t.status = 'OPEN';
+    t.resolvedAt = null;
+  }
+  return structuredClone(t);
 }

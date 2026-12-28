@@ -26,6 +26,9 @@ export default function AccountLayout() {
       <Stack.Screen name="language" options={{ title: 'Language' }} />
       <Stack.Screen name="notifications" options={{ title: 'Notifications' }} />
       <Stack.Screen name="help" options={{ title: 'Help & support' }} />
+      <Stack.Screen name="support/index" options={{ title: 'My requests' }} />
+      <Stack.Screen name="support/new" options={{ title: 'Ask for help' }} />
+      <Stack.Screen name="support/[id]" options={{ title: 'Request' }} />
     </Stack>
   );
 }

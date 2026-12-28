@@ -8,6 +8,7 @@ import type {
   AfterVisitSummary,
   CreateReviewRequest,
   CreateReviewResponse,
+  CreateTicketRequest,
   DrugCheckRequest,
   DrugCheckResponse,
   IntakeAnswers,
@@ -18,7 +19,10 @@ import type {
   MedicineGuideResponse,
   MedicineSearchResponse,
   MyReview,
+  Paginated,
   Specialty,
+  SupportTicket,
+  SupportTicketDetail,
   SubmitIntakeResponse,
   TriageRequest,
   TriageResponse,
@@ -68,4 +72,14 @@ export const api = {
     USE_MOCK_API ? mock.getMyReview(appointmentId) : apiRequest('GET', `/appointments/${enc(appointmentId)}/review`),
   createReview: (body: CreateReviewRequest): Promise<CreateReviewResponse> =>
     USE_MOCK_API ? mock.createReview(body) : apiRequest('POST', '/reviews', body),
+
+  // Support tickets: same paths and shapes as the backend
+  myTickets: (): Promise<Paginated<SupportTicket>> =>
+    USE_MOCK_API ? mock.listTickets() : apiRequest('GET', '/support/tickets?pageSize=50'),
+  ticket: (id: string): Promise<SupportTicketDetail> =>
+    USE_MOCK_API ? mock.getTicket(id) : apiRequest('GET', `/support/tickets/${enc(id)}`),
+  createTicket: (body: CreateTicketRequest): Promise<SupportTicket> =>
+    USE_MOCK_API ? mock.createTicket(body) : apiRequest('POST', '/support/tickets', body),
+  replyToTicket: (id: string, body: string): Promise<SupportTicketDetail> =>
+    USE_MOCK_API ? mock.replyToTicket(id, body) : apiRequest('POST', `/support/tickets/${enc(id)}/messages`, { body }),
 };

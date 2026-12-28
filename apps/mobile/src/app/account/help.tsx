@@ -1,3 +1,4 @@
+import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { Button, Divider, List, Text } from 'react-native-paper';
@@ -51,10 +52,26 @@ export default function HelpScreen() {
 
       <Group label="Contact us">
         <List.Item
-          title="Chat with support"
-          description="Usually replies in 5 minutes, 8 AM – 11 PM"
-          left={(p) => <List.Icon {...p} icon="chat-processing-outline" color={colors.primary} />}
-          onPress={() => setSnack('Support chat will open here')}
+          title="Ask for help"
+          description="Booking, payment, account or app problems. Our team replies in the app."
+          left={(p) => <List.Icon {...p} icon="message-plus-outline" color={colors.primary} />}
+          right={(p) => <List.Icon {...p} icon="chevron-right" />}
+          onPress={() => router.push('/account/support/new' as Href)}
+        />
+        <Divider />
+        <List.Item
+          title="My requests"
+          description="See replies and the status of what you sent"
+          left={(p) => <List.Icon {...p} icon="inbox-outline" color={colors.primary} />}
+          right={(p) => <List.Icon {...p} icon="chevron-right" />}
+          onPress={() => router.push('/account/support' as Href)}
+        />
+        <Divider />
+        <List.Item
+          title="Report an app problem"
+          left={(p) => <List.Icon {...p} icon="bug-outline" color={colors.primary} />}
+          right={(p) => <List.Icon {...p} icon="chevron-right" />}
+          onPress={() => router.push('/account/support/new?category=TECHNICAL' as Href)}
         />
         <Divider />
         <List.Item
@@ -62,12 +79,6 @@ export default function HelpScreen() {
           description="16xxx (placeholder)"
           left={(p) => <List.Icon {...p} icon="phone-outline" color={colors.primary} />}
           onPress={() => setSnack('Helpline number not set yet')}
-        />
-        <Divider />
-        <List.Item
-          title="Report a problem"
-          left={(p) => <List.Icon {...p} icon="bug-outline" color={colors.primary} />}
-          onPress={() => setSnack('Thanks! A report form will open here')}
         />
       </Group>
 

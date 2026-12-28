@@ -223,3 +223,43 @@ export type MyReview = {
 };
 
 export type CreateReviewResponse = { review: MyReview; message: Localized };
+
+// ───────── Support tickets (backend: /api/v1/support/tickets) ─────────
+
+export type TicketCategory = 'ACCOUNT' | 'APPOINTMENT' | 'PAYMENT' | 'TECHNICAL' | 'MEDICAL_RECORD' | 'PRIVACY' | 'OTHER';
+export type TicketStatus = 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED';
+export type TicketPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+
+export type SupportTicket = {
+  id: string;
+  category: TicketCategory;
+  subject: string;
+  /** the requester's first message */
+  body: string;
+  status: TicketStatus;
+  priority: TicketPriority;
+  appointmentId: string | null;
+  /** set when support first replied */
+  firstResponseAt: string | null;
+  resolvedAt: string | null;
+  closedAt: string | null;
+  lastActivityAt: string;
+  createdAt: string;
+};
+
+/** Replies after the first message. Staff are shown as "Support", never by name. */
+export type SupportMessage = { id: string; fromStaff: boolean; body: string; createdAt: string };
+
+export type SupportTicketDetail = SupportTicket & { messages: SupportMessage[] };
+
+export type CreateTicketRequest = {
+  category: TicketCategory;
+  /** 3–200 characters */
+  subject: string;
+  /** 10–5000 characters */
+  body: string;
+  /** only an appointment the user took part in */
+  appointmentId?: string;
+};
+
+export type Paginated<T> = { items: T[]; meta: { page: number; pageSize: number; total: number; totalPages: number } };
