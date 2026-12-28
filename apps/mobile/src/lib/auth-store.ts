@@ -10,6 +10,11 @@ import { patient, todaysMedications, type Medication } from '@/lib/mock-data';
 export const DEMO_OTP = '123456';
 /** demo account that exists from the start */
 export const DEMO_ACCOUNT = { phone: '+8801712345678', password: 'Health123' };
+/** demo verified doctor (Dr. Farhana Akter) */
+export const DEMO_DOCTOR_ACCOUNT = { phone: '+8801812345678', password: 'Doctor123' };
+
+/** Patient or doctor: decides which tabs the app shows (backend roles PATIENT / DOCTOR). */
+export type Role = 'patient' | 'doctor';
 
 export type Gender = 'male' | 'female' | 'other';
 
@@ -76,6 +81,7 @@ const DEMO_DOB = '12/03/1992';
 
 type AuthState = {
   loggedIn: boolean;
+  role: Role;
   phone: string | null;
   /** what the OTP screen is verifying for */
   mode: OtpMode;
@@ -86,14 +92,23 @@ type AuthState = {
   edits: ProfileEdits;
 };
 
-const initial: AuthState = { loggedIn: false, phone: null, mode: 'login', profile: null, resetVerified: false, edits: {} };
+const initial: AuthState = { loggedIn: false, role: 'patient', phone: null, mode: 'login', profile: null, resetVerified: false, edits: {} };
 let state: AuthState = initial;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
 /** Demo "server": phone -> password. Never store real passwords like this; the API hashes them (Argon2). */
-const passwords = new Map<string, string>([[DEMO_ACCOUNT.phone, DEMO_ACCOUNT.password]]);
+const passwords = new Map<string, string>([
+  [DEMO_ACCOUNT.phone, DEMO_ACCOUNT.password],
+  [DEMO_DOCTOR_ACCOUNT.phone, DEMO_DOCTOR_ACCOUNT.password],
+]);
+/** Demo "server": phone -> role. One account has one role here, as in the app's sign-up. */
+const roles = new Map<string, Role>([
+  [DEMO_ACCOUNT.phone, 'patient'],
+  [DEMO_DOCTOR_ACCOUNT.phone, 'doctor'],
+]);
 let pendingPassword: string | null = null;
+let pendingRole: Role = 'patient';
 
 export const authStore = {
   get: () => state,
@@ -106,19 +121,20 @@ export const authStore = {
     const saved = passwords.get(phone);
     if (!saved) return 'No account found for this number. Create an account first.';
     if (saved !== password) return 'Wrong password. Try again or reset it.';
-    state = { ...initial, loggedIn: true, phone };
+    state = { ...initial, loggedIn: true, phone, role: roles.get(phone) ?? 'patient' };
     emit();
     return null;
   },
   /** OTP login: remember which number the code was sent to */
   requestOtp: (phone: string) => {
-    state = { ...state, phone, mode: 'login', profile: null };
+    state = { ...state, phone, mode: 'login', profile: null, role: roles.get(phone) ?? 'patient' };
     emit();
   },
   /** register: keep the new profile + password until the number is verified */
-  requestRegistrationOtp: (phone: string, profile: Registration, password: string) => {
+  requestRegistrationOtp: (phone: string, profile: Registration, password: string, role: Role = 'patient') => {
     pendingPassword = password;
-    state = { ...state, phone, mode: 'register', profile };
+    pendingRole = role;
+    state = { ...state, phone, mode: 'register', profile, role };
     emit();
   },
   /** forgot password: returns an error message, or null when the OTP was sent */
@@ -135,6 +151,7 @@ export const authStore = {
     } else {
       if (state.mode === 'register' && state.phone && pendingPassword) {
         passwords.set(state.phone, pendingPassword);
+        roles.set(state.phone, pendingRole);
         pendingPassword = null;
       }
       state = { ...state, loggedIn: true };

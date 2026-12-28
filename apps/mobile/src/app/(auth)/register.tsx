@@ -6,13 +6,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { PasswordInput, PasswordStrength } from '@/components/password-input';
-import { authStore, dobError, maskDob, normalizeBdPhone, passwordError, type Gender } from '@/lib/auth-store';
+import { authStore, dobError, maskDob, normalizeBdPhone, passwordError, type Gender, type Role } from '@/lib/auth-store';
 import { radius, spacing } from '@/theme';
 
 export default function RegisterScreen() {
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
 
+  const [role, setRole] = useState<Role>('patient');
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [dob, setDob] = useState('');
@@ -51,7 +52,7 @@ export default function RegisterScreen() {
         dob,
         gender,
         email: email.trim() || undefined,
-      }, password);
+      }, password, role);
       setSending(false);
       router.push('/otp');
     }, 600);
@@ -73,7 +74,9 @@ export default function RegisterScreen() {
             Create your account
           </Text>
           <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
-            Doctors use these details to identify you. You can add medical info later.
+            {role === 'doctor'
+              ? 'After sign-up you send your BMDC registration. Patients can book you once an admin verifies it.'
+              : 'Doctors use these details to identify you. You can add medical info later.'}
           </Text>
           <View style={[styles.progress, { backgroundColor: colors.surfaceVariant }]}>
             <View style={[styles.progressFill, { backgroundColor: colors.primary }]} />
@@ -81,6 +84,14 @@ export default function RegisterScreen() {
         </View>
 
         <View style={styles.form}>
+          <SegmentedButtons
+            value={role}
+            onValueChange={(v) => setRole(v as Role)}
+            buttons={[
+              { value: 'patient', label: 'I’m a patient', icon: 'account-heart-outline' },
+              { value: 'doctor', label: 'I’m a doctor', icon: 'stethoscope' },
+            ]}
+          />
           <Field error={show('fullName') ? errors.fullName : null}>
             <TextInput
               mode="outlined"

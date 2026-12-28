@@ -25,7 +25,7 @@ export default function RootLayout() {
 
 function ThemedApp() {
   const { scheme } = useThemeMode();
-  const { loggedIn } = useAuth();
+  const { loggedIn, role } = useAuth();
   const paperTheme = scheme === 'dark' ? darkTheme : lightTheme;
   const navBase = scheme === 'dark' ? DarkTheme : DefaultTheme;
 
@@ -47,11 +47,14 @@ function ThemedApp() {
         }}>
         <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
         <Stack screenOptions={{ headerShown: false }}>
-          {/* logged out: only the auth screens exist; logged in: only the app */}
+          {/* logged out: only the auth screens exist; logged in: the patient app or the doctor app */}
           <Stack.Protected guard={!loggedIn}>
             <Stack.Screen name="(auth)" />
           </Stack.Protected>
-          <Stack.Protected guard={loggedIn}>
+          <Stack.Protected guard={loggedIn && role === 'doctor'}>
+            <Stack.Screen name="practice" />
+          </Stack.Protected>
+          <Stack.Protected guard={loggedIn && role === 'patient'}>
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="account" />
             <Stack.Screen name="doctor" />
