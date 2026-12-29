@@ -73,7 +73,8 @@ export default function ConsultationScreen() {
   const status = APPT_STATUS[a.status];
   const can = (x: ApptAction) => a.allowedActions.includes(x);
   const started = a.status === 'IN_PROGRESS' || a.status === 'COMPLETED';
-  const simple = (['start', 'confirm', 'checkIn', 'noShow'] as Simple[]).filter(can);
+  // "Mark arrived" is for the clinic; an online patient joins the Meet instead of arriving
+  const simple = (['start', 'confirm', 'checkIn', 'noShow'] as Simple[]).filter((x) => can(x) && !(x === 'checkIn' && a.type === 'ONLINE'));
   const prescriptions = a.consultation?.prescriptions ?? [];
   const draft = prescriptions.find((p) => p.status === 'DRAFT');
 
