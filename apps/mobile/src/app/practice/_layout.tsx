@@ -20,6 +20,7 @@ export default function PracticeLayout() {
       <Stack.Screen name="prescription/[appointmentId]" options={{ title: 'Prescription' }} />
       <Stack.Screen name="summary/[appointmentId]" options={{ title: 'After-visit summary' }} />
       <Stack.Screen name="patient/[id]" options={{ title: 'Patient' }} />
+      <Stack.Screen name="session" options={{ title: 'Patient list' }} />
       <Stack.Screen name="availability" options={{ title: 'Availability' }} />
       <Stack.Screen name="verification" options={{ title: 'Verification' }} />
       <Stack.Screen name="edit-profile" options={{ title: 'Practice profile' }} />

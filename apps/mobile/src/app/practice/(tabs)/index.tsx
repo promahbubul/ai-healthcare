@@ -1,6 +1,6 @@
 import { router, type Href } from 'expo-router';
 import { useCallback } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Avatar, Button, Card, Divider, ProgressBar, Text } from 'react-native-paper';
 
 import { Icon, type IconName } from '@/components/icon';
@@ -12,8 +12,8 @@ import { StatusPill } from '@/components/status-pill';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { practiceApi } from '@/lib/api/practice';
 import type { AvailabilityRule, DoctorAppointment, MyDoctorProfile } from '@/lib/api/practice-types';
-import { dhakaDay, dhakaTime, formatDate } from '@/lib/appointments-store';
-import { APPT_STATUS, patientLine, to12h, todayInDhaka, typeLabel, useMyPractice, useOnFocus, VERIFICATION, whenLabel } from '@/lib/practice';
+import { dhakaDay, dhakaTime, formatDate, formatTime } from '@/lib/appointments-store';
+import { APPT_STATUS, inSession, patientLine, sessionHref, to12h, todayInDhaka, typeLabel, useMyPractice, useOnFocus, VERIFICATION } from '@/lib/practice';
 import { useRequest } from '@/lib/use-request';
 import { radius, spacing } from '@/theme';
 
@@ -141,7 +141,7 @@ function TodayBoard() {
 
       {schedule.data && dayList.data ? <SessionsCard rules={schedule.data.rules} today={today} bookings={dayList.data.items} /> : null}
 
-      {now ? <NowCard appointment={now} /> : null}
+      {now ? <NowCard appointment={now} booked={(dayList.data?.items ?? []).filter((a) => a.status !== 'CANCELLED' && inSession(a, now.startsAt, now.type)).length} /> : null}
 
       <View>
         <SectionHeader title={`Today (${todays.length})`} actionLabel="All" onAction={() => router.push('/practice/appointments' as Href)} />
@@ -185,10 +185,11 @@ function TodayBoard() {
   );
 }
 
-function NowCard({ appointment: a }: { appointment: DoctorAppointment }) {
+function NowCard({ appointment: a, booked }: { appointment: DoctorAppointment; booked: number }) {
   const { colors } = useAppTheme();
   const inProgress = a.status === 'IN_PROGRESS';
   const status = APPT_STATUS[a.status];
+  const online = a.type === 'ONLINE';
   return (
     <Card mode="contained" style={{ backgroundColor: colors.primaryContainer }}>
       <Card.Content style={styles.gap}>
@@ -198,20 +199,41 @@ function NowCard({ appointment: a }: { appointment: DoctorAppointment }) {
           </Text>
           <StatusPill tone={status.tone} label={status.label} icon={status.icon} />
         </View>
+        {/* the session this patient is in: its hours and how many booked it */}
+        <View style={[styles.sessionLine, { backgroundColor: colors.surface }]}>
+          <Icon name={online ? 'video-outline' : 'hospital-building'} size={18} color={colors.primary} />
+          <Text variant="bodyMedium" style={[styles.flex, styles.bold]}>
+            {online ? 'Online' : 'Clinic'} · {formatTime(a.startsAt)} – {formatTime(a.endsAt)}
+          </Text>
+          <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
+            {booked} {booked === 1 ? 'patient' : 'patients'} booked
+          </Text>
+        </View>
         <Text variant="titleLarge" style={[styles.bold, { color: colors.onPrimaryContainer }]}>
+          {a.serial ? `#${a.serial} · ` : ''}
           {a.patient.fullName}
         </Text>
         <Text variant="bodyMedium" style={{ color: colors.onPrimaryContainer }}>
-          {[patientLine(a.patient), typeLabel(a.type), whenLabel(a.startsAt)].filter(Boolean).join(' · ')}
+          {[patientLine(a.patient), typeLabel(a.type)].filter(Boolean).join(' · ')}
         </Text>
         {a.reason ? (
           <Text variant="bodyMedium" style={{ color: colors.onPrimaryContainer }}>
             “{a.reason}”
           </Text>
         ) : null}
-        <Button mode="contained" icon={inProgress ? 'stethoscope' : 'play'} onPress={() => router.push(`/practice/appointment/${a.id}` as Href)} style={styles.start}>
-          {inProgress ? 'Open consultation' : 'Open and start'}
-        </Button>
+        <View style={styles.actions}>
+          <Button mode="contained" icon={inProgress ? 'stethoscope' : 'play'} onPress={() => router.push(`/practice/appointment/${a.id}` as Href)}>
+            {inProgress ? 'Open consultation' : 'Open and start'}
+          </Button>
+          <Button mode="outlined" icon="format-list-numbered" onPress={() => router.push(sessionHref(a.startsAt, a.type) as Href)}>
+            {online ? 'Patient list · call next' : 'Patient list'}
+          </Button>
+        </View>
+        <Text variant="bodySmall" style={{ color: colors.onPrimaryContainer }}>
+          {online
+            ? 'In the list, send the Meet link to each patient by serial, and press Complete when done.'
+            : 'In the list, call patients in by serial and press Complete when done.'}
+        </Text>
       </Card.Content>
     </Card>
   );
@@ -268,7 +290,9 @@ function SessionsCard({ rules, today, bookings }: { rules: AvailabilityRule[]; t
             return (
               <View key={`${s.startTime}-${i}`}>
                 {i ? <Divider /> : null}
-                <View
+                <Pressable
+                  onPress={() => router.push(sessionHref(dhakaTime(today, Number(s.startTime.slice(0, 2)), Number(s.startTime.slice(3, 5))), s.type ?? 'IN_PERSON') as Href)}
+                  accessibilityRole="button"
                   style={styles.session}
                   accessibilityLabel={`${online ? 'Online' : 'Clinic'} ${to12h(s.startTime)} to ${to12h(s.endTime)}: ${s.booked} of ${s.max} booked${full ? ', full' : ''}`}>
                   <View style={styles.rowBetween}>
@@ -293,8 +317,9 @@ function SessionsCard({ rules, today, bookings }: { rules: AvailabilityRule[]; t
                   />
                   <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>
                     {full ? `All ${s.max} places taken. New patients are told to book another date.` : `${s.max - s.booked} places left`}
+                    {s.booked ? ' · Tap to see the patients' : ''}
                   </Text>
-                </View>
+                </Pressable>
               </View>
             );
           })
@@ -346,9 +371,9 @@ const styles = StyleSheet.create({
   note: { padding: spacing.md, borderRadius: radius.md },
   stats: { flexDirection: 'row', gap: spacing.sm },
   stat: { flex: 1, alignItems: 'center', gap: 2, paddingVertical: spacing.md, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth },
-  start: { alignSelf: 'flex-start', marginTop: spacing.xs },
   split: { alignItems: 'flex-start', paddingHorizontal: spacing.md, justifyContent: 'center' },
   splitRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   session: { padding: spacing.md, gap: spacing.sm },
+  sessionLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md },
   bar: { height: 6, borderRadius: 3 },
 });

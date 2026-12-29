@@ -67,3 +67,11 @@ export function to12h(t: string) {
   const [h, m] = t.split(':').map(Number);
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
 }
+
+/** whether a booking belongs to the session that starts at `startsAt` (session bookings share its start) */
+export const inSession = (a: { startsAt: string; type: string }, startsAt: string, type: string) =>
+  a.type === type && Date.parse(a.startsAt) === Date.parse(startsAt);
+
+/** the screen listing one session's patients by serial */
+export const sessionHref = (startsAt: string, type: string) =>
+  `/practice/session?startsAt=${encodeURIComponent(startsAt)}&type=${type}`;
