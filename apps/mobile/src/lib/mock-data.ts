@@ -53,7 +53,18 @@ export const doctors: Doctor[] = [
 
 export const specialties = ['All', 'General medicine', 'Cardiology', 'Pediatrics', 'Gynecology', 'Dermatology', 'ENT'];
 
-export type Medication = { id: string; name: string; dose: string; time: string; taken: boolean };
+export type Medication = {
+  id: string;
+  name: string;
+  dose: string;
+  /** e.g. "8:00 AM"; empty when taken only when needed */
+  time: string;
+  taken: boolean;
+  /** real API: the daily reminder for it, whether it is on, and whether today's dose can be marked now */
+  reminderId?: string;
+  reminderOn?: boolean;
+  canLog?: boolean;
+};
 
 export const todaysMedications: Medication[] = [
   { id: 'm1', name: 'Amlodipine', dose: '5 mg · 1 tablet', time: '8:00 AM', taken: true },

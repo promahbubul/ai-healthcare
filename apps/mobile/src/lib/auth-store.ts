@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react';
 
 import { accountApi, type Me, type PatientPatch, type ServerPatient } from '@/lib/api/account';
-import { ApiError, errorMessage, setSessionHooks, USE_MOCK_API } from '@/lib/api/client';
+import { ApiError, apiRequest, errorMessage, setSessionHooks, USE_MOCK_API } from '@/lib/api/client';
 import { clearTokens, refreshSession, saveTokens, storedRefreshToken } from '@/lib/api/session';
-import { demoReadings, newReadingId, readingsOf, type NewReading, type Reading } from '@/lib/health';
+import { demoReadings, newReadingId, readingsOf, type NewReading, type Reading, type SugarContext } from '@/lib/health';
 import { TERMS_VERSION } from '@/lib/legal';
 import { patient, todaysMedications, type Medication } from '@/lib/mock-data';
 
@@ -191,6 +191,65 @@ const toGender = (sex: string | null): Gender | null => {
   return v === 'male' || v === 'female' || v === 'other' ? v : null;
 };
 
+/* ---- health readings on the server (/health-metrics) ---- */
+
+type ApiMetric = { id: string; type: string; value: number; value2: number | null; context: string | null; measuredAt: string };
+const SUGAR_FROM_API: Record<string, SugarContext> = { FASTING: 'fasting', AFTER_MEAL: 'afterMeal' };
+const SUGAR_TO_API: Record<SugarContext, string> = { fasting: 'FASTING', afterMeal: 'AFTER_MEAL', random: 'RANDOM' };
+
+function readingFromApi(m: ApiMetric): Reading | null {
+  const base = { id: m.id, at: m.measuredAt };
+  switch (m.type) {
+    case 'BLOOD_PRESSURE':
+      return m.value2 == null ? null : { ...base, kind: 'bp', systolic: m.value, diastolic: m.value2 };
+    case 'BLOOD_GLUCOSE':
+      return { ...base, kind: 'sugar', mmol: m.value, context: SUGAR_FROM_API[m.context ?? ''] ?? 'random' };
+    case 'WEIGHT':
+      return { ...base, kind: 'weight', kg: m.value };
+    case 'PULSE':
+      return { ...base, kind: 'heartRate', bpm: m.value };
+    default:
+      return null;
+  }
+}
+
+function readingToApi(r: NewReading) {
+  const common = { measuredAt: r.at };
+  switch (r.kind) {
+    case 'bp':
+      return { ...common, type: 'BLOOD_PRESSURE', value: r.systolic, value2: r.diastolic, unit: 'mmHg' };
+    case 'sugar':
+      return { ...common, type: 'BLOOD_GLUCOSE', value: Math.round(r.mmol * 100) / 100, unit: 'mmol/L', context: SUGAR_TO_API[r.context] };
+    case 'weight':
+      return { ...common, type: 'WEIGHT', value: r.kg, unit: 'kg' };
+    case 'heartRate':
+      return { ...common, type: 'PULSE', value: r.bpm, unit: 'bpm' };
+  }
+}
+
+/** Hermes has no crypto.randomUUID; the id only has to be unique, so a retry is not saved twice */
+function uuid() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const n = (Math.random() * 16) | 0;
+    return (c === 'x' ? n : (n & 3) | 8).toString(16);
+  });
+}
+
+/** the latest readings of the four kinds the app shows */
+async function loadReadings() {
+  const kinds = ['BLOOD_PRESSURE', 'BLOOD_GLUCOSE', 'WEIGHT', 'PULSE'];
+  const pages = await Promise.all(
+    kinds.map((t) => apiRequest<{ items: ApiMetric[] }>('GET', `/health-metrics?type=${t}&pageSize=100`)),
+  );
+  const readings = pages
+    .flatMap((p) => p.items)
+    .map(readingFromApi)
+    .filter((r): r is Reading => r !== null);
+  if (!state.server) return;
+  state = { ...state, edits: { ...state.edits, readings } };
+  emit();
+}
+
 /** after sign-in: who this is and, for a patient, their profile */
 async function loadAccount(): Promise<string | null> {
   const me = await accountApi.me();
@@ -211,6 +270,7 @@ async function loadAccount(): Promise<string | null> {
     server: { me, patient: patientProfile },
   };
   emit();
+  if (patientProfile) void loadReadings().catch(() => undefined);
   return null;
 }
 
@@ -453,7 +513,7 @@ export const authStore = {
   },
   /**
    * Save profile changes. With the real API the profile fields go to PATCH /patients/me
-   * (allergies and conditions one by one); medicines and readings stay on the device for now.
+   * (allergies and conditions one by one); medicines and readings have their own calls.
    * Resolves to an error message, or null when saved.
    */
   updateProfile: async (patch: ProfileEdits): Promise<string | null> => {
@@ -495,15 +555,46 @@ export const authStore = {
       return friendly(err);
     }
   },
-  addReading: (r: NewReading) => {
-    const readings = [...currentReadings(), { ...r, id: newReadingId() } as Reading];
-    state = { ...state, edits: { ...state.edits, readings } };
-    emit();
+  /** Save a reading. With the real API it is sent to /health-metrics; resolves to an error message, or null. */
+  addReading: async (r: NewReading): Promise<string | null> => {
+    const local = { ...r, id: newReadingId() } as Reading;
+    const put = (readings: Reading[]) => {
+      state = { ...state, edits: { ...state.edits, readings } };
+      emit();
+    };
+    if (USE_MOCK_API || !state.server) {
+      put([...currentReadings(), local]);
+      return null;
+    }
+    try {
+      const saved = await apiRequest<ApiMetric>('POST', '/health-metrics', { ...readingToApi(r), clientRef: uuid() });
+      put([...currentReadings(), readingFromApi(saved) ?? local]);
+      return null;
+    } catch (err) {
+      return friendly(err);
+    }
   },
-  removeReading: (id: string) => {
-    const readings = currentReadings().filter((r) => r.id !== id);
-    state = { ...state, edits: { ...state.edits, readings } };
+  removeReading: async (id: string): Promise<string | null> => {
+    if (!USE_MOCK_API && state.server) {
+      try {
+        await apiRequest<void>('DELETE', `/health-metrics/${encodeURIComponent(id)}`);
+      } catch (err) {
+        if (!(err instanceof ApiError && err.status === 404)) return friendly(err);
+      }
+    }
+    state = { ...state, edits: { ...state.edits, readings: currentReadings().filter((r) => r.id !== id) } };
     emit();
+    return null;
+  },
+  /** fetch readings again (pull to refresh) */
+  reloadReadings: async (): Promise<string | null> => {
+    if (USE_MOCK_API || !state.server?.patient) return null;
+    try {
+      await loadReadings();
+      return null;
+    } catch (err) {
+      return friendly(err);
+    }
   },
   setMedications: (medications: Medication[]) => {
     state = { ...state, edits: { ...state.edits, medications } };

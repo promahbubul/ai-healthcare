@@ -6,21 +6,22 @@ import { Divider, List, Switch, Text } from 'react-native-paper';
 import { Group, SubScreen } from '@/components/sub-screen';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { useCurrentUser } from '@/lib/auth-store';
+import { medicinesStore } from '@/lib/medicines-store';
+import type { Medication } from '@/lib/mock-data';
 import { spacing } from '@/theme';
 
 export default function RemindersScreen() {
   const { colors } = useAppTheme();
   const { medications } = useCurrentUser();
-  // reminders are on unless the user turned one off
-  const [off, setOff] = useState<Record<string, boolean>>({});
   const [refill, setRefill] = useState(true);
   const [sound, setSound] = useState(true);
   const [snack, setSnack] = useState<string | null>(null);
 
-  const toggle = (id: string, name: string) => {
-    const next = !!off[id];
-    setOff((o) => ({ ...o, [id]: !next }));
-    setSnack(`${name} reminder ${next ? 'on' : 'off'}`);
+  // a reminder is on unless the user turned it off
+  const isOn = (m: Medication) => m.reminderOn !== false;
+  const toggle = (m: Medication) => {
+    const next = !isOn(m);
+    void medicinesStore.setReminderOn(m, next).then((err) => setSnack(err ?? `${m.name} reminder ${next ? 'on' : 'off'}`));
   };
 
   return (
@@ -44,8 +45,8 @@ export default function RemindersScreen() {
               left={(p) => <List.Icon {...p} icon="pill" color={colors.primary} />}
               right={() => (
                 <Switch
-                  value={!off[m.id]}
-                  onValueChange={() => toggle(m.id, m.name)}
+                  value={isOn(m)}
+                  onValueChange={() => toggle(m)}
                   accessibilityLabel={`${m.name} reminder`}
                 />
               )}

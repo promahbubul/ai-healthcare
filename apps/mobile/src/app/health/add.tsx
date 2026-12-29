@@ -49,6 +49,8 @@ export default function AddReadingScreen() {
   const [kg, setKg] = useState('');
   const [bpm, setBpm] = useState('');
   const [tried, setTried] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // validation + a live status preview
   let error: string | null = null;
@@ -97,9 +99,13 @@ export default function AddReadingScreen() {
 
   const save = () => {
     setTried(true);
-    if (!reading) return;
-    authStore.addReading(reading);
-    router.back();
+    if (!reading || saving) return;
+    setSaving(true);
+    void authStore.addReading(reading).then((err) => {
+      setSaving(false);
+      if (err) setSaveError(err);
+      else router.back();
+    });
   };
 
   const field = (label: string, value: string, set: (t: string) => void, affix: string, opts?: { decimal?: boolean; autoFocus?: boolean }) => (
@@ -119,8 +125,10 @@ export default function AddReadingScreen() {
 
   return (
     <SubScreen
+      snackbar={saveError}
+      onDismissSnackbar={() => setSaveError(null)}
       footer={
-        <Button mode="contained" onPress={save}>
+        <Button mode="contained" onPress={save} loading={saving} disabled={saving}>
           Save reading
         </Button>
       }>

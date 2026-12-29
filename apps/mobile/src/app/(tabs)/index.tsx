@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Avatar, Badge, Card, Divider, IconButton, List, Text } from 'react-native-paper';
+import { Avatar, Badge, Card, Divider, IconButton, List, Snackbar, Text } from 'react-native-paper';
 
 import { AppointmentCard, NoAppointmentCard, UpcomingRow } from '@/components/appointment-card';
 import { MedicationRow } from '@/components/medication-row';
@@ -13,6 +14,7 @@ import { authStore, useCurrentUser } from '@/lib/auth-store';
 import { USE_MOCK_API } from '@/lib/api/client';
 import { appointmentsStore, upcomingAppointments, useAppointments } from '@/lib/appointments-store';
 import { formatReading, formatWhen, METRICS, readingsOf, readingStatus } from '@/lib/health';
+import { medicinesStore } from '@/lib/medicines-store';
 import { useUnreadCount } from '@/lib/notifications-store';
 import { useSettings } from '@/lib/settings-store';
 import { spacing } from '@/theme';
@@ -28,9 +30,12 @@ export default function HomeScreen() {
   const { appointments } = useAppointments();
   const [next, ...later] = upcomingAppointments(appointments);
   const unread = useUnreadCount();
+  const [snack, setSnack] = useState<string | null>(null);
+  const refresh = () => Promise.all([appointmentsStore.reload(), medicinesStore.reload(), authStore.reloadReadings()]);
 
   return (
-    <Screen onRefresh={USE_MOCK_API ? undefined : appointmentsStore.reload}>
+    <>
+    <Screen onRefresh={USE_MOCK_API ? undefined : refresh}>
       {/* greeting */}
       <View style={styles.greeting}>
         <Avatar.Text size={44} label={user.initials} style={{ backgroundColor: colors.primaryContainer }} color={colors.onPrimaryContainer} />
@@ -130,7 +135,7 @@ export default function HomeScreen() {
                 <MedicationRow
                   key={m.id}
                   med={m}
-                  onToggle={() => authStore.setMedications(meds.map((x) => (x.id === m.id ? { ...x, taken: !x.taken } : x)))}
+                  onToggle={() => void medicinesStore.setTaken(m, !m.taken).then((err) => err && setSnack(err))}
                 />
               ))}
             </Card.Content>
@@ -184,6 +189,10 @@ export default function HomeScreen() {
         </Text>
       </View>
     </Screen>
+    <Snackbar visible={!!snack} onDismiss={() => setSnack(null)} duration={3500}>
+      {snack ?? ''}
+    </Snackbar>
+    </>
   );
 }
 

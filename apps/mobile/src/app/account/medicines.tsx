@@ -5,7 +5,8 @@ import { Button, Card, Dialog, Divider, HelperText, IconButton, List, Portal, Te
 import { EmptyState } from '@/components/request-state';
 import { Group, SubScreen } from '@/components/sub-screen';
 import { useAppTheme } from '@/hooks/use-app-theme';
-import { authStore, useCurrentUser } from '@/lib/auth-store';
+import { useCurrentUser } from '@/lib/auth-store';
+import { medicinesStore } from '@/lib/medicines-store';
 import type { Medication } from '@/lib/mock-data';
 import { spacing } from '@/theme';
 
@@ -36,6 +37,7 @@ export default function MyMedicinesScreen() {
   const [tried, setTried] = useState(false);
   const [removing, setRemoving] = useState<Medication | null>(null);
   const [snack, setSnack] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const trimmed = name.trim();
   const duplicate = medications.some((m) => m.name.toLowerCase() === trimmed.toLowerCase());
@@ -45,20 +47,25 @@ export default function MyMedicinesScreen() {
 
   const add = () => {
     setTried(true);
-    if (!trimmed || duplicate || timeError) return;
-    const med: Medication = { id: `m_${Date.now().toString(36)}`, name: trimmed, dose: dose.trim(), time: timeValue ?? '', taken: false };
-    authStore.setMedications([...medications, med]);
-    setName('');
-    setDose('');
-    setTime('');
-    setTried(false);
-    setSnack(`${med.name} added`);
+    if (!trimmed || duplicate || timeError || busy) return;
+    setBusy(true);
+    void medicinesStore.add({ name: trimmed, dose: dose.trim(), time: timeValue ?? '' }).then((err) => {
+      setBusy(false);
+      if (err) {
+        setSnack(err);
+        return;
+      }
+      setName('');
+      setDose('');
+      setTime('');
+      setTried(false);
+      setSnack(`${trimmed} added`);
+    });
   };
 
   const remove = (med: Medication) => {
-    authStore.setMedications(medications.filter((m) => m.id !== med.id));
     setRemoving(null);
-    setSnack(`${med.name} removed`);
+    void medicinesStore.remove(med).then((err) => setSnack(err ?? `${med.name} removed`));
   };
 
   return (
@@ -117,7 +124,7 @@ export default function MyMedicinesScreen() {
               {timeError ? 'Use a time like 8:00 AM or 20:30' : 'Leave empty if you take it only when needed'}
             </HelperText>
           </View>
-          <Button mode="contained" icon="plus" onPress={add}>
+          <Button mode="contained" icon="plus" onPress={add} loading={busy} disabled={busy}>
             Add medicine
           </Button>
         </Card.Content>

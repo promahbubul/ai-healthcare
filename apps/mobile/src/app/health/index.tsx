@@ -76,6 +76,7 @@ export default function TrendsScreen() {
   const [kind, setKind] = useState<MetricKind>(isKind(params.metric) ? params.metric : 'bp');
   const [range, setRange] = useState<Range>('30');
   const [removing, setRemoving] = useState<Reading | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const user = useCurrentUser();
   const { sugarUnit } = useSettings();
   const info = metricInfo(kind);
@@ -95,6 +96,8 @@ export default function TrendsScreen() {
 
   return (
     <SubScreen
+      snackbar={error}
+      onDismissSnackbar={() => setError(null)}
       footer={
         <Button mode="contained" icon="plus" onPress={add}>
           Add {info.label.toLowerCase()} reading
@@ -229,7 +232,7 @@ export default function TrendsScreen() {
             <Button
               textColor={colors.error}
               onPress={() => {
-                if (removing) authStore.removeReading(removing.id);
+                if (removing) void authStore.removeReading(removing.id).then(setError);
                 setRemoving(null);
               }}>
               Delete

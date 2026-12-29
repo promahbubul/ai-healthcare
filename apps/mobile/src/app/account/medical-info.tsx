@@ -113,7 +113,7 @@ export default function MedicalInfoScreen() {
       }
       // weight is kept as readings: a changed value becomes today's reading (shows on Home and in Trends)
       if (weightKg !== null && weightKg !== user.weightKg) {
-        authStore.addReading({ kind: 'weight', kg: weightKg, at: new Date().toISOString() });
+        void authStore.addReading({ kind: 'weight', kg: weightKg, at: new Date().toISOString() });
       }
       router.back();
     });
