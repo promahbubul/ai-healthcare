@@ -24,6 +24,8 @@ export const PERMISSIONS: { key: Permission; label: string; description: string;
   { key: 'roles.manage', label: 'Manage roles', description: 'Change what each admin role can do.', sensitive: true },
   { key: 'settings.manage', label: 'Change settings', description: 'Feature flags and system settings.', sensitive: true },
   { key: 'audit.view', label: 'View audit log', description: 'See every admin action.' },
+  { key: 'payments.manage', label: 'Manage payments', description: 'See payments, set the commission and retry refunds.', sensitive: true },
+  { key: 'privacy.manage', label: 'Handle data requests', description: 'Review account deletion requests.', sensitive: true },
 ];
 
 

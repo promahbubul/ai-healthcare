@@ -93,7 +93,21 @@ export type VerifyDecision = { decision: 'approved' | 'rejected'; reason: string
 // ───────── §4.15 review moderation ─────────
 
 export type ReviewStatus = 'flagged' | 'published' | 'hidden';
-export type ReviewFlagKind = 'abusive' | 'personal_data' | 'burst' | 'same_device' | 'new_account' | 'duplicate_text' | 'doctor_report';
+export type ReviewFlagKind =
+  | 'abusive'
+  | 'personal_data'
+  | 'burst'
+  | 'same_device'
+  | 'new_account'
+  | 'duplicate_text'
+  | 'doctor_report'
+  | 'contact_or_link'
+  | 'spam'
+  | 'likely_fake'
+  | 'off_topic'
+  | 'sensitive_health'
+  | 'rating_mismatch'
+  | 'ai_not_checked';
 
 export type ModeratedReview = {
   id: string;
@@ -139,7 +153,15 @@ export type AuditLog = {
 
 export type SetUserStatus = { status: 'active' | 'suspended'; reason: string };
 
-export type AdminSession = { name: string; email: string; token: string };
+export type StaffRole = 'ADMIN' | 'SUPPORT';
+export type AdminSession = {
+  name: string;
+  email: string;
+  token: string;
+  roles: StaffRole[];
+  /** what this person may open; an ADMIN has every permission */
+  permissions: Permission[];
+};
 
 // ───────── clinics & specialties ─────────
 
@@ -197,7 +219,15 @@ export type AiSource = {
   reviewedAt: string | null;
   updatedAt: string;
 };
-export type AiSourceInput = { title: string; publisher: string; sourceUrl: string; license: string; usedBy: AiFeature[] };
+export type AiSourceInput = {
+  title: string;
+  publisher: string;
+  sourceUrl: string;
+  license: string;
+  usedBy: AiFeature[];
+  /** the reviewed text itself (API); "# Heading" lines start sections */
+  content?: string;
+};
 
 // ───────── AI safety incidents (readme §4.7) ─────────
 
@@ -232,13 +262,19 @@ export type NotificationTemplate = {
   name: string;
   channel: Channel;
   variables: string[]; // allowed {{placeholders}}
+  /** push title (API); the demo has body text only */
+  titleEn?: string;
+  titleBn?: string;
   bodyEn: string;
   bodyBn: string;
   active: boolean;
-  updatedAt: string;
+  /** security notices cannot be switched off */
+  required?: boolean;
+  /** null: the built-in text is in use */
+  updatedAt: string | null;
   updatedBy: string;
 };
-export type TemplateInput = { bodyEn: string; bodyBn: string; active: boolean };
+export type TemplateInput = { titleEn?: string; titleBn?: string; bodyEn: string; bodyBn: string; active: boolean; reason?: string };
 
 // ───────── roles & permissions ─────────
 
@@ -255,7 +291,9 @@ export type Permission =
   | 'notifications.manage'
   | 'roles.manage'
   | 'settings.manage'
-  | 'audit.view';
+  | 'audit.view'
+  | 'payments.manage'
+  | 'privacy.manage';
 
 export type AdminRole = {
   id: string;

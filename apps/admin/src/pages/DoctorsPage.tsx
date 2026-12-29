@@ -34,7 +34,9 @@ import {
 } from '@mui/material';
 import { useMemo, useState } from 'react';
 
-import { useUploadPaper, useVerifications, useVerifyDoctor } from '@/api/queries';
+import { USE_MOCK_API } from '@/api/client';
+import { api } from '@/api/endpoints';
+import { useCheckCredential, useUploadPaper, useVerifications, useVerifyDoctor } from '@/api/queries';
 import type { CheckField, CheckResult, DocumentKind, DoctorVerification, VerificationStatus } from '@/api/types';
 import { AddDoctorDialog } from '@/components/AddDoctorDialog';
 import { EmptyNote, PageHeader, QueryState, StatusChip } from '@/components/common';
@@ -101,11 +103,7 @@ function Papers({ v }: { v: DoctorVerification }) {
                 <TableCell sx={{ fontWeight: 600, width: '40%' }}>{DOC_LABEL[kind]}</TableCell>
                 <TableCell>
                   {d ? (
-                    d.url ? (
-                      <Chip icon={<DescriptionOutlinedIcon />} label={d.name} component="a" href={d.url} target="_blank" rel="noopener noreferrer" clickable size="small" />
-                    ) : (
-                      <Chip icon={<DescriptionOutlinedIcon />} label={d.name} variant="outlined" size="small" />
-                    )
+                    <PaperChip v={v} kind={kind} name={d.name} url={d.url} onError={setError} />
                   ) : (
                     <StatusChip label="Missing" color="error" icon={<ErrorOutlineIcon />} />
                   )}
@@ -125,7 +123,7 @@ function Papers({ v }: { v: DoctorVerification }) {
             <TableRow key={d.id}>
               <TableCell sx={{ width: '40%' }}>{DOC_LABEL[d.kind]} (extra)</TableCell>
               <TableCell colSpan={2}>
-                <Chip icon={<DescriptionOutlinedIcon />} label={d.name} variant="outlined" size="small" />
+                <PaperChip v={v} kind={d.kind} name={d.name} url={d.url} onError={setError} />
               </TableCell>
             </TableRow>
           ))}
@@ -136,12 +134,55 @@ function Papers({ v }: { v: DoctorVerification }) {
           {error}
         </Alert>
       ) : null}
-      {v.documents.every((d) => !d.url) ? (
+      {USE_MOCK_API && v.documents.every((d) => !d.url) ? (
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
           Files open from secure, short-lived links once the API is connected. In the demo, papers you upload here open in this browser.
         </Typography>
       ) : null}
     </Box>
+  );
+}
+
+/** an uploaded paper; with the API it opens from a short-lived link fetched on click */
+function PaperChip({ v, kind, name, url, onError }: { v: DoctorVerification; kind: DocumentKind; name: string; url: string | null; onError: (m: string) => void }) {
+  const [opening, setOpening] = useState(false);
+  if (url) {
+    return <Chip icon={<DescriptionOutlinedIcon />} label={name} component="a" href={url} target="_blank" rel="noopener noreferrer" clickable size="small" />;
+  }
+  if (USE_MOCK_API) return <Chip icon={<DescriptionOutlinedIcon />} label={name} variant="outlined" size="small" />;
+  const open = async () => {
+    // open the tab now, so the browser does not block it as a pop-up
+    const tab = window.open('', '_blank');
+    setOpening(true);
+    try {
+      const link = await api.paperUrl(v.doctorId, kind);
+      if (tab && link) tab.location.href = link;
+      else if (link) window.open(link, '_blank', 'noopener');
+    } catch (e) {
+      tab?.close();
+      onError(e instanceof Error ? e.message : 'The paper could not be opened');
+    } finally {
+      setOpening(false);
+    }
+  };
+  return <Chip icon={<DescriptionOutlinedIcon />} label={opening ? 'Opening…' : name} onClick={() => void open()} clickable size="small" />;
+}
+
+/** AI reads the BMDC certificate and compares it with the application */
+function ReadWithAi({ v }: { v: DoctorVerification }) {
+  const check = useCheckCredential();
+  if (USE_MOCK_API || v.status !== 'pending' || !v.documents.some((d) => d.kind === 'bmdc_certificate')) return null;
+  return (
+    <Stack sx={{ alignItems: 'flex-end' }}>
+      <Button color="inherit" size="small" loading={check.isPending} onClick={() => check.mutate(v.doctorId)}>
+        Read with AI
+      </Button>
+      {check.error ? (
+        <Typography variant="caption" color="error">
+          {check.error.message}
+        </Typography>
+      ) : null}
+    </Stack>
   );
 }
 
@@ -182,8 +223,10 @@ function Detail({ v, onDecide }: { v: DoctorVerification; onDecide: (d: 'approve
         </Alert>
 
         {!ai ? (
-          <Alert severity="warning" icon={<WarningAmberIcon />}>
-            The documents could not be read automatically. Check every document yourself.
+          <Alert severity="warning" icon={<WarningAmberIcon />} action={<ReadWithAi v={v} />}>
+            {USE_MOCK_API
+              ? 'The documents could not be read automatically. Check every document yourself.'
+              : 'The BMDC certificate has not been read yet. Read it with AI, or check every document yourself.'}
           </Alert>
         ) : mismatches ? (
           <Alert severity="error" icon={<ErrorOutlineIcon />}>

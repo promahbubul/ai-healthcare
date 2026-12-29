@@ -22,6 +22,13 @@ const FLAG_LABEL: Record<ReviewFlagKind, string> = {
   new_account: 'New account',
   duplicate_text: 'Duplicate text',
   doctor_report: 'Reported by doctor',
+  contact_or_link: 'Phone number or link',
+  spam: 'Spam',
+  likely_fake: 'Looks fake',
+  off_topic: 'Off topic',
+  sensitive_health: 'Private health details',
+  rating_mismatch: 'Stars and text disagree',
+  ai_not_checked: 'Not checked by AI',
 };
 const SOURCE_LABEL = { ai: 'AI', rule: 'Rule', doctor: 'Doctor' } as const;
 

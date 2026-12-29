@@ -25,6 +25,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
+import { USE_MOCK_API } from '@/api/client';
 import { useAddSource, useReviewSource, useSources } from '@/api/queries';
 import type { AiFeature, AiSource, SourceStatus } from '@/api/types';
 import { PageHeader, QueryState, StatusChip } from '@/components/common';
@@ -47,6 +48,10 @@ const addSchema = z.object({
   sourceUrl: z.union([z.literal(''), z.url('Enter a full link starting with https://')]),
   license: z.string().trim().min(3, 'How are we allowed to use it? e.g. Public, attribution').max(160),
   usedBy: z.array(z.enum(FEATURES as [AiFeature, ...AiFeature[]])).min(1, 'Pick at least one AI feature'),
+  /** with the API the text itself is stored and indexed; the demo keeps only the details */
+  content: USE_MOCK_API
+    ? z.string().optional()
+    : z.string().trim().min(50, 'Paste the reviewed text (at least 50 characters)').max(200_000, 'Too long: split it into several sources'),
 });
 type AddForm = z.infer<typeof addSchema>;
 
@@ -57,7 +62,7 @@ function AddSourceDialog({ open, onClose, onSaved }: { open: boolean; onClose: (
 
   useEffect(() => {
     if (open) {
-      reset({ title: '', publisher: '', sourceUrl: '', license: '', usedBy: [] });
+      reset({ title: '', publisher: '', sourceUrl: '', license: '', usedBy: USE_MOCK_API ? [] : ['assistant'], content: '' });
       setError(null);
     }
   }, [open, reset]);
@@ -84,20 +89,32 @@ function AddSourceDialog({ open, onClose, onSaved }: { open: boolean; onClose: (
           <TextField {...register('publisher')} label="Publisher" error={!!formState.errors.publisher} helperText={formState.errors.publisher?.message} />
           <TextField {...register('sourceUrl')} label="Link (optional)" error={!!formState.errors.sourceUrl} helperText={formState.errors.sourceUrl?.message} />
           <TextField {...register('license')} label="Licence / permission" error={!!formState.errors.license} helperText={formState.errors.license?.message} />
-          <Controller
-            control={control}
-            name="usedBy"
-            render={({ field, fieldState }) => (
-              <Autocomplete
-                multiple
-                options={FEATURES}
-                value={field.value ?? []}
-                onChange={(_e, v) => field.onChange(v)}
-                getOptionLabel={(f) => FEATURE_LABEL[f]}
-                renderInput={(p) => <TextField {...p} label="Used by" error={!!fieldState.error} helperText={fieldState.error?.message} />}
-              />
-            )}
-          />
+          {USE_MOCK_API ? (
+            <Controller
+              control={control}
+              name="usedBy"
+              render={({ field, fieldState }) => (
+                <Autocomplete
+                  multiple
+                  options={FEATURES}
+                  value={field.value ?? []}
+                  onChange={(_e, v) => field.onChange(v)}
+                  getOptionLabel={(f) => FEATURE_LABEL[f]}
+                  renderInput={(p) => <TextField {...p} label="Used by" error={!!fieldState.error} helperText={fieldState.error?.message} />}
+                />
+              )}
+            />
+          ) : (
+            <TextField
+              {...register('content')}
+              label="Text"
+              multiline
+              minRows={6}
+              maxRows={16}
+              error={!!formState.errors.content}
+              helperText={formState.errors.content?.message ?? 'The exact text the clinician reviews. Lines starting with "# " begin a new section.'}
+            />
+          )}
           {error ? <Alert severity="error">{error}</Alert> : null}
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>

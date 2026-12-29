@@ -34,6 +34,7 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 
+import { USE_MOCK_API } from '@/api/client';
 import { useFlags, useSaveSettings, useSettings, useUpdateFlag } from '@/api/queries';
 import type { FeatureFlag, SystemSettings } from '@/api/types';
 import { PageHeader, QueryState } from '@/components/common';
@@ -79,7 +80,7 @@ function FlagDialog({ flag, onClose, onSaved }: { flag: FeatureFlag | null; onCl
       <DialogContent sx={{ display: 'grid', gap: 2.5, pt: '8px !important' }}>
         <Typography color="text.secondary">{flag.description}</Typography>
         <FormControlLabel control={<Switch checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />} label={enabled ? 'On' : 'Off'} />
-        {enabled ? (
+        {enabled && USE_MOCK_API ? (
           <Box sx={{ px: 1 }}>
             <Typography variant="body2" gutterBottom>
               Show to {rollout}% of users
@@ -133,7 +134,7 @@ function FlagDialog({ flag, onClose, onSaved }: { flag: FeatureFlag | null; onCl
             setError(null);
             try {
               const f = await update.mutateAsync({ key: flag.key, enabled, rolloutPercent: enabled ? rollout : 0, signedOffBy: signOff || undefined, reason });
-              onSaved(`${f.name}: ${f.enabled ? `on for ${f.rolloutPercent}%` : 'off'}`);
+              onSaved(`${f.name}: ${f.enabled ? (USE_MOCK_API ? `on for ${f.rolloutPercent}%` : 'on') : 'off'}`);
               onClose();
             } catch (e) {
               setError((e as Error).message);
@@ -183,10 +184,10 @@ function FlagsTab({ notify }: { notify: (m: string) => void }) {
                     ) : null}
                   </TableCell>
                   <TableCell>
-                    <Chip size="small" label={f.enabled ? `On · ${f.rolloutPercent}%` : 'Off'} color={f.enabled ? 'success' : 'default'} variant={f.enabled ? 'filled' : 'outlined'} />
+                    <Chip size="small" label={f.enabled ? (USE_MOCK_API ? `On · ${f.rolloutPercent}%` : 'On') : 'Off'} color={f.enabled ? 'success' : 'default'} variant={f.enabled ? 'filled' : 'outlined'} />
                   </TableCell>
                   <TableCell>
-                    <Typography variant="body2">{fmtDateTime(f.updatedAt)}</Typography>
+                    <Typography variant="body2">{f.updatedAt ? fmtDateTime(f.updatedAt) : 'Never changed'}</Typography>
                     <Typography variant="caption" color="text.secondary">
                       {f.updatedBy}
                     </Typography>
@@ -215,8 +216,9 @@ const settingsSchema = z.object({
   cancellationWindowHours: z.number({ error: 'Enter a number' }).int().min(0).max(72, 'At most 72 hours'),
   otpExpiryMinutes: z.number({ error: 'Enter a number' }).int().min(2, 'At least 2 minutes').max(15, 'At most 15 minutes'),
   maxUploadMb: z.number({ error: 'Enter a number' }).int().min(1).max(50, 'At most 50 MB'),
-  supportEmail: z.email('Enter a valid email'),
-  supportPhone: z.string().trim().regex(/^\+880\d{9,10}$/, 'Use the +880 format, e.g. +8809600000000'),
+  // empty hides it in the apps
+  supportEmail: z.union([z.literal(''), z.email('Enter a valid email')]),
+  supportPhone: z.union([z.literal(''), z.string().trim().regex(/^\+880\d{9,10}$/, 'Use the +880 format, e.g. +8809600000000')]),
   emergencyHotline: z.string().trim().regex(/^\d{3,5}$/, 'A short number, e.g. 999'),
 });
 
@@ -230,14 +232,17 @@ function SettingsTab({ notify }: { notify: (m: string) => void }) {
     if (q.data) reset(q.data);
   }, [q.data, reset]);
 
+  // with the API these are rules the server enforces: shown, changed only with a server update
   const num = (name: keyof SystemSettings, label: string, unit: string, help: string) => (
     <TextField
       {...register(name, { valueAsNumber: true })}
       type="number"
       label={label}
       error={!!formState.errors[name]}
-      helperText={formState.errors[name]?.message ?? help}
-      slotProps={{ input: { endAdornment: <InputAdornment position="end">{unit}</InputAdornment> } }}
+      helperText={formState.errors[name]?.message ?? (USE_MOCK_API ? help : `${help} Set on the server; changes need an update.`)}
+      slotProps={{
+        input: { endAdornment: <InputAdornment position="end">{unit}</InputAdornment>, readOnly: !USE_MOCK_API },
+      }}
     />
   );
   const text = (name: keyof SystemSettings, label: string, help: string) => (
@@ -253,8 +258,8 @@ function SettingsTab({ notify }: { notify: (m: string) => void }) {
             {num('otpExpiryMinutes', 'Login code expires after', 'minutes', 'Also used in the OTP SMS text.')}
             {num('maxUploadMb', 'Largest medical file upload', 'MB', 'Reports and prescriptions in the patient app.')}
             {text('emergencyHotline', 'Emergency hotline', 'Shown with every emergency warning in the app.')}
-            {text('supportEmail', 'Support email', 'Shown in Help & support.')}
-            {text('supportPhone', 'Support phone', 'Shown in Help & support.')}
+            {text('supportEmail', 'Support email', 'Shown in Help & support. Leave empty to hide it.')}
+            {text('supportPhone', 'Support phone', 'Shown in Help & support. Leave empty to hide it.')}
           </Box>
           <Stack direction="row" spacing={1.5} sx={{ justifyContent: 'flex-end' }}>
             <Button disabled={!formState.isDirty} onClick={() => q.data && reset(q.data)}>

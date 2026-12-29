@@ -1,4 +1,5 @@
 import { request, USE_MOCK_API } from './client';
+import * as live from './live';
 import * as mock from './mock';
 import * as mm from './mock-modules';
 import * as mp from './mock-payments';
@@ -26,7 +27,6 @@ import type {
   TemplateInput,
   TicketUpdate,
   AdminAppointment,
-  AdminSession,
   AdminUser,
   AuditLog,
   DoctorVerification,
@@ -53,20 +53,22 @@ export const api = {
     USE_MOCK_API ? mp.getPaymentSummary(from, to) : request('get', '/admin/payments/summary', undefined, { from, to }),
   retryRefund: (id: string): Promise<AdminPayment> =>
     USE_MOCK_API ? mp.retryRefund(id) : request('post', `/admin/payments/${enc(id)}/retry-refund`),
-  login: (email: string, password: string): Promise<AdminSession> =>
-    USE_MOCK_API ? mock.login(email, password) : request('post', '/auth/admin/login', { email, password }),
   overview: (): Promise<Overview> => (USE_MOCK_API ? mock.getOverview() : request('get', '/admin/overview')),
-  users: (): Promise<AdminUser[]> => (USE_MOCK_API ? mock.getUsers() : request('get', '/admin/users')),
+  users: (): Promise<AdminUser[]> => (USE_MOCK_API ? mock.getUsers() : live.users()),
   setUserStatus: (id: string, body: SetUserStatus): Promise<AdminUser> =>
-    USE_MOCK_API ? mock.setUserStatus(id, body) : request('patch', `/admin/users/${enc(id)}/status`, body),
-  verifications: (): Promise<DoctorVerification[]> =>
-    USE_MOCK_API ? mock.getVerifications() : request('get', '/admin/doctors/verifications'),
+    USE_MOCK_API ? mock.setUserStatus(id, body) : live.setUserStatus(id, body),
+  verifications: (): Promise<DoctorVerification[]> => (USE_MOCK_API ? mock.getVerifications() : live.verifications()),
   verifyDoctor: (id: string, body: VerifyDecision): Promise<DoctorVerification> =>
-    USE_MOCK_API ? mock.verifyDoctor(id, body) : request('post', `/admin/doctors/verifications/${enc(id)}/decision`, body),
+    USE_MOCK_API ? mock.verifyDoctor(id, body) : live.verifyDoctor(id, body),
+  /** a link to open one uploaded paper; null in the demo (papers there carry their own link) */
+  paperUrl: (doctorId: string, kind: DocumentKind): Promise<string | null> =>
+    USE_MOCK_API ? Promise.resolve(null) : live.paperUrl(doctorId, kind),
+  checkCredential: (doctorId: string): Promise<DoctorVerification> =>
+    USE_MOCK_API ? Promise.reject(new Error('Connect the API to read certificates with AI')) : live.checkCredential(doctorId),
   addDoctor: (body: AddDoctorInput): Promise<DoctorVerification> =>
     USE_MOCK_API
       ? mock.addDoctor(body)
-      : request('post', '/admin/doctors', {
+      : addDoctorToApi({
           fullName: body.fullName,
           phone: body.phone,
           ...(body.email ? { email: body.email } : {}),
@@ -83,47 +85,47 @@ export const api = {
     if (USE_MOCK_API) await mock.uploadPaper(v.id, kind, file);
     else await uploadPaperToApi(v.doctorId, kind, file);
   },
-  reviews: (): Promise<ModeratedReview[]> => (USE_MOCK_API ? mock.getReviews() : request('get', '/admin/reviews')),
+  reviews: (): Promise<ModeratedReview[]> => (USE_MOCK_API ? mock.getReviews() : live.reviews()),
   moderateReview: (id: string, body: ModerateReview): Promise<ModeratedReview> =>
-    USE_MOCK_API ? mock.moderateReview(id, body) : request('patch', `/admin/reviews/${enc(id)}`, body),
-  appointments: (): Promise<AdminAppointment[]> => (USE_MOCK_API ? mock.getAppointments() : request('get', '/admin/appointments')),
-  auditLogs: (): Promise<AuditLog[]> => (USE_MOCK_API ? mock.getAuditLogs() : request('get', '/admin/audit-logs')),
+    USE_MOCK_API ? mock.moderateReview(id, body) : live.moderateReview(id, body),
+  appointments: (): Promise<AdminAppointment[]> => (USE_MOCK_API ? mock.getAppointments() : live.appointments()),
+  auditLogs: (): Promise<AuditLog[]> => (USE_MOCK_API ? mock.getAuditLogs() : live.auditLogs()),
 
-  specialties: (): Promise<Specialty[]> => (USE_MOCK_API ? mm.getSpecialties() : request('get', '/admin/specialties')),
+  specialties: (): Promise<Specialty[]> => (USE_MOCK_API ? mm.getSpecialties() : live.specialties()),
   saveSpecialty: (id: string | null, body: SpecialtyInput): Promise<Specialty> =>
-    USE_MOCK_API ? mm.saveSpecialty(id, body) : id ? request('patch', `/admin/specialties/${enc(id)}`, body) : request('post', '/admin/specialties', body),
-  clinics: (): Promise<Clinic[]> => (USE_MOCK_API ? mm.getClinics() : request('get', '/admin/clinics')),
+    USE_MOCK_API ? mm.saveSpecialty(id, body) : live.saveSpecialty(id, body),
+  clinics: (): Promise<Clinic[]> => (USE_MOCK_API ? mm.getClinics() : live.clinics()),
   saveClinic: (id: string | null, body: ClinicInput): Promise<Clinic> =>
-    USE_MOCK_API ? mm.saveClinic(id, body) : id ? request('patch', `/admin/clinics/${enc(id)}`, body) : request('post', '/admin/clinics', body),
+    USE_MOCK_API ? mm.saveClinic(id, body) : live.saveClinic(id, body),
   setClinicStatus: (id: string, status: Clinic['status'], reason: string): Promise<Clinic> =>
-    USE_MOCK_API ? mm.setClinicStatus(id, status, reason) : request('patch', `/admin/clinics/${enc(id)}/status`, { status, reason }),
+    USE_MOCK_API ? mm.setClinicStatus(id, status, reason) : live.setClinicStatus(id, status),
 
-  tickets: (): Promise<SupportTicket[]> => (USE_MOCK_API ? mm.getTickets() : request('get', '/admin/support/tickets')),
+  tickets: (): Promise<SupportTicket[]> => (USE_MOCK_API ? mm.getTickets() : live.tickets()),
   updateTicket: (id: string, body: TicketUpdate): Promise<SupportTicket> =>
-    USE_MOCK_API ? mm.updateTicket(id, body) : request('patch', `/admin/support/tickets/${enc(id)}`, body),
+    USE_MOCK_API ? mm.updateTicket(id, body) : live.updateTicket(id, body),
 
-  sources: (): Promise<AiSource[]> => (USE_MOCK_API ? mm.getSources() : request('get', '/admin/ai/sources')),
-  addSource: (body: AiSourceInput): Promise<AiSource> => (USE_MOCK_API ? mm.addSource(body) : request('post', '/admin/ai/sources', body)),
+  sources: (): Promise<AiSource[]> => (USE_MOCK_API ? mm.getSources() : live.sources()),
+  addSource: (body: AiSourceInput): Promise<AiSource> => (USE_MOCK_API ? mm.addSource(body) : live.addSource(body)),
   reviewSource: (id: string, status: 'approved' | 'retired', reviewer: string, reason: string): Promise<AiSource> =>
-    USE_MOCK_API ? mm.reviewSource(id, status, reviewer, reason) : request('post', `/admin/ai/sources/${enc(id)}/review`, { status, reviewer, reason }),
-  incidents: (): Promise<AiIncident[]> => (USE_MOCK_API ? mm.getIncidents() : request('get', '/admin/ai/incidents')),
+    USE_MOCK_API ? mm.reviewSource(id, status, reviewer, reason) : live.reviewSource(id, status, reviewer, reason),
+  incidents: (): Promise<AiIncident[]> => (USE_MOCK_API ? mm.getIncidents() : live.incidents()),
   updateIncident: (id: string, body: IncidentUpdate): Promise<AiIncident> =>
-    USE_MOCK_API ? mm.updateIncident(id, body) : request('patch', `/admin/ai/incidents/${enc(id)}`, body),
+    USE_MOCK_API ? mm.updateIncident(id, body) : live.updateIncident(id, body),
 
-  templates: (): Promise<NotificationTemplate[]> => (USE_MOCK_API ? mm.getTemplates() : request('get', '/admin/notification-templates')),
+  templates: (): Promise<NotificationTemplate[]> => (USE_MOCK_API ? mm.getTemplates() : live.templates()),
   saveTemplate: (id: string, body: TemplateInput): Promise<NotificationTemplate> =>
-    USE_MOCK_API ? mm.saveTemplate(id, body) : request('patch', `/admin/notification-templates/${enc(id)}`, body),
+    USE_MOCK_API ? mm.saveTemplate(id, body) : live.saveTemplate(id, body),
 
-  roles: (): Promise<AdminRole[]> => (USE_MOCK_API ? mm.getRoles() : request('get', '/admin/roles')),
+  roles: (): Promise<AdminRole[]> => (USE_MOCK_API ? mm.getRoles() : live.roles()),
   setRolePermissions: (id: string, permissions: Permission[], reason: string): Promise<AdminRole> =>
-    USE_MOCK_API ? mm.setRolePermissions(id, permissions, reason) : request('patch', `/admin/roles/${enc(id)}`, { permissions, reason }),
+    USE_MOCK_API ? mm.setRolePermissions(id, permissions, reason) : live.setRolePermissions(id, permissions, reason),
 
-  flags: (): Promise<FeatureFlag[]> => (USE_MOCK_API ? mm.getFlags() : request('get', '/admin/feature-flags')),
+  flags: (): Promise<FeatureFlag[]> => (USE_MOCK_API ? mm.getFlags() : live.flags()),
   updateFlag: (key: string, body: FlagUpdate): Promise<FeatureFlag> =>
-    USE_MOCK_API ? mm.updateFlag(key, body) : request('patch', `/admin/feature-flags/${enc(key)}`, body),
-  settings: (): Promise<SystemSettings> => (USE_MOCK_API ? mm.getSettings() : request('get', '/admin/settings')),
+    USE_MOCK_API ? mm.updateFlag(key, body) : live.updateFlag(key, body),
+  settings: (): Promise<SystemSettings> => (USE_MOCK_API ? mm.getSettings() : live.settings()),
   saveSettings: (body: SystemSettings, reason: string): Promise<SystemSettings> =>
-    USE_MOCK_API ? mm.saveSettings(body, reason) : request('patch', '/admin/settings', { ...body, reason }),
+    USE_MOCK_API ? mm.saveSettings(body, reason) : live.saveSettings(body, reason),
 };
 
 /** API upload: ask for an upload slot, send the file to storage as a form, then confirm it */
@@ -139,4 +141,12 @@ async function uploadPaperToApi(doctorId: string, kind: DocumentKind, file: File
   const res = await fetch(start.upload.url, { method: 'POST', body: form });
   if (!res.ok) throw new Error('The file could not be uploaded. Please try again.');
   await request('post', `${path}/complete`);
+}
+
+/** add a doctor met in person, then return their new application so its papers can be uploaded */
+async function addDoctorToApi(body: object): Promise<DoctorVerification> {
+  const r = await request<{ doctorId: string }>('post', '/admin/doctors', body);
+  const v = (await live.verifications()).find((x) => x.doctorId === r.doctorId);
+  if (!v) throw new Error('The doctor was added, but the application could not be loaded. Refresh the page.');
+  return v;
 }

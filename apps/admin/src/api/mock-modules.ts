@@ -366,6 +366,8 @@ export const ALL_PERMISSIONS: Permission[] = [
   'roles.manage',
   'settings.manage',
   'audit.view',
+  'payments.manage',
+  'privacy.manage',
 ];
 
 const roles: AdminRole[] = [

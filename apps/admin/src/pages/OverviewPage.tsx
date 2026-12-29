@@ -23,13 +23,15 @@ import {
   Typography,
 } from '@mui/material';
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, Navigate } from 'react-router';
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 import { useOverview } from '@/api/queries';
 import type { Overview } from '@/api/types';
 import { useChartColors } from '@/components/charts';
 import { PageHeader, QueryState } from '@/components/common';
+import { useAuth } from '@/auth';
+import { firstAllowedPath } from '@/layout/AppLayout';
 import { fmtNumber, TIME_ZONE } from '@/theme';
 
 const dayLabel = (ymd: string) =>
@@ -182,6 +184,13 @@ function SignupChart({ title, data, dataKey }: { title: string; data: Overview['
 }
 
 export function OverviewPage() {
+  const { can } = useAuth();
+  if (can('appointments.view')) return <OverviewContent />;
+  const to = firstAllowedPath(can);
+  return to && to !== '/' ? <Navigate to={to} replace /> : <PageHeader title="Welcome" subtitle="Your role has no pages yet. Ask an admin for access." />;
+}
+
+function OverviewContent() {
   const q = useOverview();
   const t = q.data?.totals;
 

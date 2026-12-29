@@ -41,7 +41,7 @@ export const keys = {
   paymentSummary: ['paymentSummary'] as const,
 };
 
-export const useOverview = () => useQuery({ queryKey: keys.overview, queryFn: api.overview });
+export const useOverview = (enabled = true) => useQuery({ queryKey: keys.overview, queryFn: api.overview, enabled });
 export const useUsers = () => useQuery({ queryKey: keys.users, queryFn: api.users });
 export const useVerifications = () => useQuery({ queryKey: keys.verifications, queryFn: api.verifications });
 export const useReviews = () => useQuery({ queryKey: keys.reviews, queryFn: api.reviews });
@@ -88,6 +88,11 @@ export function useUploadPaper() {
     mutationFn: ({ v, kind, file }: { v: Pick<DoctorVerification, 'id' | 'doctorId'>; kind: DocumentKind; file: File }) => api.uploadPaper(v, kind, file),
     onSuccess: after,
   });
+}
+
+export function useCheckCredential() {
+  const after = useAfterAction(keys.verifications);
+  return useMutation({ mutationFn: (doctorId: string) => api.checkCredential(doctorId), onSuccess: after });
 }
 
 export function useModerateReview() {

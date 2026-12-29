@@ -63,6 +63,20 @@ All paths in `lib/api/practice.ts` already match the backend. New:
 
 ## Admin dashboard
 
+Connected to the API when `VITE_API_URL` is set (`apps/admin/src/api/live.ts` maps each response to the
+page's shape; `live-auth.ts` signs in). Sign-in:
+
+- Email and password, then the 6-digit code from an authenticator app, or a recovery code.
+- An admin without two-factor sign-in is walked through setup on first sign-in (QR code, first code,
+  recovery codes shown once). Admins must have it (`MFA_REQUIRED_ROLES=ADMIN`).
+- The access token stays in memory; the refresh token is the backend's httpOnly cookie, so a reload
+  keeps the admin signed in.
+- Pages a staff member has no permission for are hidden (`GET /admin/roles/me`).
+
+Not in the API, so hidden when connected: rollout percent of a feature flag (flags are on or off),
+editing the cancel window, code expiry and upload size (set on the server), "used by" on a knowledge
+source (every approved source feeds the assistant).
+
 | Page | Frontend today | Backend | Status |
 |---|---|---|---|
 | Login | `/auth/admin/login` | `POST /auth/login`, then `POST /auth/mfa/verify` (admins must use two-factor) | adapt |

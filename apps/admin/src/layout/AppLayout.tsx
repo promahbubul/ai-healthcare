@@ -43,51 +43,59 @@ import { NavLink, Outlet, useLocation } from 'react-router';
 
 import { USE_MOCK_API } from '@/api/client';
 import { useOverview } from '@/api/queries';
+import type { Permission } from '@/api/types';
 import { useAuth } from '@/auth';
 
 const WIDTH = 248;
 
 type BadgeKey = 'verifications' | 'reviews' | 'tickets' | 'incidents';
-type NavItem = { to: string; label: string; icon: ReactNode; badge?: BadgeKey };
+type NavItem = { to: string; need: Permission; label: string; icon: ReactNode; badge?: BadgeKey };
 const NAV: { group: string | null; items: NavItem[] }[] = [
-  { group: null, items: [{ to: '/', label: 'Overview', icon: <DashboardOutlinedIcon /> }] },
+  { group: null, items: [{ to: '/', need: 'appointments.view', label: 'Overview', icon: <DashboardOutlinedIcon /> }] },
   {
     group: 'Operations',
     items: [
-      { to: '/users', label: 'Users', icon: <PeopleAltOutlinedIcon /> },
-      { to: '/appointments', label: 'Appointments', icon: <EventNoteOutlinedIcon /> },
-      { to: '/payments', label: 'Payments', icon: <PaymentsOutlinedIcon /> },
-      { to: '/support', label: 'Support tickets', icon: <SupportAgentOutlinedIcon />, badge: 'tickets' },
-      { to: '/clinics', label: 'Clinics & specialties', icon: <StoreOutlinedIcon /> },
+      { to: '/users', need: 'users.view', label: 'Users', icon: <PeopleAltOutlinedIcon /> },
+      { to: '/appointments', need: 'appointments.view', label: 'Appointments', icon: <EventNoteOutlinedIcon /> },
+      { to: '/payments', need: 'payments.manage', label: 'Payments', icon: <PaymentsOutlinedIcon /> },
+      { to: '/support', need: 'support.handle', label: 'Support tickets', icon: <SupportAgentOutlinedIcon />, badge: 'tickets' },
+      { to: '/clinics', need: 'clinics.manage', label: 'Clinics & specialties', icon: <StoreOutlinedIcon /> },
     ],
   },
   {
     group: 'Trust & safety',
     items: [
-      { to: '/doctors', label: 'Doctor verification', icon: <VerifiedUserOutlinedIcon />, badge: 'verifications' },
-      { to: '/reviews', label: 'Review moderation', icon: <RateReviewOutlinedIcon />, badge: 'reviews' },
+      { to: '/doctors', need: 'doctors.verify', label: 'Doctor verification', icon: <VerifiedUserOutlinedIcon />, badge: 'verifications' },
+      { to: '/reviews', need: 'reviews.moderate', label: 'Review moderation', icon: <RateReviewOutlinedIcon />, badge: 'reviews' },
     ],
   },
   {
     group: 'AI',
     items: [
-      { to: '/ai/incidents', label: 'Safety incidents', icon: <ReportProblemOutlinedIcon />, badge: 'incidents' },
-      { to: '/ai/sources', label: 'Knowledge sources', icon: <LibraryBooksOutlinedIcon /> },
+      { to: '/ai/incidents', need: 'ai.incidents.manage', label: 'Safety incidents', icon: <ReportProblemOutlinedIcon />, badge: 'incidents' },
+      { to: '/ai/sources', need: 'ai.sources.manage', label: 'Knowledge sources', icon: <LibraryBooksOutlinedIcon /> },
     ],
   },
   {
     group: 'Configuration',
     items: [
-      { to: '/notifications', label: 'Notification templates', icon: <NotificationsOutlinedIcon /> },
-      { to: '/settings', label: 'Feature flags & settings', icon: <TuneOutlinedIcon /> },
-      { to: '/roles', label: 'Roles & permissions', icon: <AdminPanelSettingsOutlinedIcon /> },
-      { to: '/audit', label: 'Audit log', icon: <FactCheckOutlinedIcon /> },
+      { to: '/notifications', need: 'notifications.manage', label: 'Notification templates', icon: <NotificationsOutlinedIcon /> },
+      { to: '/settings', need: 'settings.manage', label: 'Feature flags & settings', icon: <TuneOutlinedIcon /> },
+      { to: '/roles', need: 'roles.manage', label: 'Roles & permissions', icon: <AdminPanelSettingsOutlinedIcon /> },
+      { to: '/audit', need: 'audit.view', label: 'Audit log', icon: <FactCheckOutlinedIcon /> },
     ],
   },
 ];
 
+/** the first page this person may open (support staff without appointment access skip the overview) */
+export function firstAllowedPath(can: (p: Permission) => boolean): string | null {
+  for (const section of NAV) for (const item of section.items) if (can(item.need)) return item.to;
+  return null;
+}
+
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const { data } = useOverview();
+  const { can } = useAuth();
+  const { data } = useOverview(can('appointments.view'));
   const { pathname } = useLocation();
   const t = data?.totals;
   const count = (b?: BadgeKey) =>
@@ -108,7 +116,9 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </Toolbar>
       <Divider />
       <Box component="nav" aria-label="Main" sx={{ overflowY: 'auto' }}>
-        {NAV.map((section) => (
+        {NAV.map((section) => ({ ...section, items: section.items.filter((i) => can(i.need)) }))
+          .filter((section) => section.items.length)
+          .map((section) => (
           <List
             key={section.group ?? 'top'}
             dense

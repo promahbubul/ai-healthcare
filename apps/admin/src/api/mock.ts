@@ -3,7 +3,7 @@
  * In-memory only: a page reload starts over. Names and numbers are made up.
  */
 import { DOC_LABEL, missingPapers } from '@/labels';
-import { aiIncidents, getSpecialties, tickets } from './mock-modules';
+import { aiIncidents, ALL_PERMISSIONS, getSpecialties, tickets } from './mock-modules';
 import { actor, audit, clone, DAY, iso, log, newId, notFound, now, setSession, wait } from './mock-util';
 import type {
   AddDoctorInput,
@@ -344,7 +344,7 @@ export const DEMO_ADMIN = { email: 'admin@aihealthcare.test', password: 'Admin@1
 export async function login(email: string, password: string): Promise<AdminSession> {
   await wait(500);
   if (email.trim().toLowerCase() !== DEMO_ADMIN.email || password !== DEMO_ADMIN.password) throw new Error('Wrong email or password');
-  const session = { name: 'Shapla Admin', email: DEMO_ADMIN.email, token: 'demo-token' };
+  const session: AdminSession = { name: 'Shapla Admin', email: DEMO_ADMIN.email, token: 'demo-token', roles: ['ADMIN'], permissions: [...ALL_PERMISSIONS] };
   setSession(session);
   log('auth.login', 'Admin console', 'Signed in');
   return session;
