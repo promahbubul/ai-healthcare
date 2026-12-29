@@ -1,12 +1,15 @@
 import { useSyncExternalStore } from 'react';
 
+import { accountApi, type Me, type PatientPatch, type ServerPatient } from '@/lib/api/account';
+import { ApiError, errorMessage, setSessionHooks, USE_MOCK_API } from '@/lib/api/client';
+import { clearTokens, refreshSession, saveTokens, storedRefreshToken } from '@/lib/api/session';
 import { demoReadings, newReadingId, readingsOf, type NewReading, type Reading } from '@/lib/health';
 import { TERMS_VERSION } from '@/lib/legal';
 import { patient, todaysMedications, type Medication } from '@/lib/mock-data';
 
 /**
- * Demo auth state until the Express auth API is connected.
- * TODO: call POST /auth/otp/request and /auth/otp/verify, and keep tokens in expo-secure-store.
+ * Who is signed in. With EXPO_PUBLIC_API_URL set it uses the backend (`/auth`,
+ * `/patients/me`; tokens in ./api/session); without it, a demo "server" in memory.
  */
 export const DEMO_OTP = '123456';
 /** demo account that exists from the start */
@@ -64,21 +67,38 @@ const DEMO_MEDICAL: MedicalInfo = {
 };
 const EMPTY_MEDICAL: MedicalInfo = { allergies: [], conditions: [], heightCm: null, emergencyContact: null };
 
+/** the demo patient's sample data shows only for the demo account, never with the real API */
+const showsDemoData = (s: AuthState) => USE_MOCK_API && !s.profile;
+
 /** current user's medicines, outside React (used by the demo API) */
 export function currentMedications(s: AuthState = state): Medication[] {
-  return s.edits.medications ?? (s.profile ? [] : todaysMedications);
+  return s.edits.medications ?? (showsDemoData(s) ? todaysMedications : []);
 }
 
 const DEMO_READINGS = demoReadings();
 
 /** current user's health readings, outside React */
 export function currentReadings(s: AuthState = state): Reading[] {
-  return s.edits.readings ?? (s.profile ? [] : DEMO_READINGS);
+  return s.edits.readings ?? (showsDemoData(s) ? DEMO_READINGS : []);
 }
 
 /** current user's medical info, outside React (used by the demo API) */
 export function currentMedicalInfo(s: AuthState = state): MedicalInfo {
-  return s.edits.medical ?? (s.profile ? EMPTY_MEDICAL : DEMO_MEDICAL);
+  if (s.server) return medicalFromServer(s.server.patient);
+  return s.edits.medical ?? (showsDemoData(s) ? DEMO_MEDICAL : EMPTY_MEDICAL);
+}
+
+function medicalFromServer(p: ServerPatient | null): MedicalInfo {
+  if (!p) return EMPTY_MEDICAL;
+  return {
+    allergies: p.allergies.map((a) => a.allergen),
+    conditions: p.conditions.map((c) => c.conditionName),
+    heightCm: p.heightCm,
+    emergencyContact:
+      p.emergencyContactName && p.emergencyContactPhone
+        ? { name: p.emergencyContactName, relation: p.emergencyContactRelation ?? '', phone: p.emergencyContactPhone }
+        : null,
+  };
 }
 
 /** demo patient's date of birth (matches patient.age) */
@@ -99,10 +119,29 @@ type AuthState = {
   /** an admin signed this account up, so its owner has not accepted the terms yet */
   mustAcceptTerms: boolean;
   edits: ProfileEdits;
+  /** real API: the saved sign-in is being restored at start-up (the splash screen stays) */
+  restoring: boolean;
+  /** real API: where the code was sent (an email or a phone number), as the server masked it */
+  otpSentTo: string | null;
+  /** real API: the signed-in account and, for a patient, the profile */
+  server: { me: Me; patient: ServerPatient | null } | null;
 };
 
-const initial: AuthState = { loggedIn: false, role: 'patient', phone: null, mode: 'login', profile: null, resetVerified: false, mustChangePassword: false, mustAcceptTerms: false, edits: {} };
-let state: AuthState = initial;
+const initial: AuthState = {
+  loggedIn: false,
+  role: 'patient',
+  phone: null,
+  mode: 'login',
+  profile: null,
+  resetVerified: false,
+  mustChangePassword: false,
+  mustAcceptTerms: false,
+  edits: {},
+  restoring: false,
+  otpSentTo: null,
+  server: null,
+};
+let state: AuthState = { ...initial, restoring: !USE_MOCK_API };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
@@ -125,14 +164,127 @@ const roles = new Map<string, Role>([
 let pendingPassword: string | null = null;
 let pendingRole: Role = 'patient';
 
+// ─────────────── real API helpers ───────────────
+
+/** the identifier the code was sent to (email if given at sign-up, else the phone) */
+let otpIdentifier: string | null = null;
+/** reset flow: the code is checked by the server together with the new password */
+let resetCode: string | null = null;
+
+const set = (patch: Partial<AuthState>) => {
+  state = { ...state, ...patch };
+  emit();
+};
+
+/** DD/MM/YYYY <-> YYYY-MM-DD */
+const toIsoDate = (dmy: string) => {
+  const [d, m, y] = dmy.split('/');
+  return `${y}-${m}-${d}`;
+};
+const toDmy = (iso: string | null) => {
+  if (!iso) return null;
+  const [y, m, d] = iso.slice(0, 10).split('-');
+  return `${d}/${m}/${y}`;
+};
+const toGender = (sex: string | null): Gender | null => {
+  const v = sex?.toLowerCase();
+  return v === 'male' || v === 'female' || v === 'other' ? v : null;
+};
+
+/** after sign-in: who this is and, for a patient, their profile */
+async function loadAccount(): Promise<string | null> {
+  const me = await accountApi.me();
+  const isDoctor = me.roles.includes('DOCTOR');
+  if (!isDoctor && !me.roles.includes('PATIENT')) {
+    await endSession();
+    return 'This account is for the admin dashboard. Please sign in there.';
+  }
+  const patientProfile = !isDoctor && !me.mustChangePassword && !me.mustAcceptTerms ? await accountApi.patient() : null;
+  state = {
+    ...state,
+    loggedIn: true,
+    restoring: false,
+    role: isDoctor ? 'doctor' : 'patient',
+    phone: me.phone,
+    mustChangePassword: me.mustChangePassword,
+    mustAcceptTerms: me.mustAcceptTerms,
+    server: { me, patient: patientProfile },
+  };
+  emit();
+  return null;
+}
+
+async function reloadPatient() {
+  if (!state.server || state.role !== 'patient') return;
+  const patientProfile = await accountApi.patient();
+  set({ server: { ...state.server, patient: patientProfile } });
+}
+
+/** forget the sign-in on this device */
+async function endSession() {
+  await clearTokens();
+  otpIdentifier = null;
+  resetCode = null;
+  state = { ...initial };
+  emit();
+}
+
+const friendly = (err: unknown, fallback?: string) => {
+  if (err instanceof ApiError) {
+    if (err.code === 'INVALID_CREDENTIALS') return 'Wrong number or password. Try again or reset it.';
+    if (err.code === 'ACCOUNT_EXISTS') return 'An account with this number or email already exists. Log in instead.';
+    if (err.code === 'ACCOUNT_DISABLED') return 'This account is disabled. Please contact support.';
+    if (err.code === 'ACCOUNT_LOCKED') return 'Too many wrong tries. Please wait a few minutes and try again.';
+  }
+  return fallback && err instanceof ApiError && err.status === 400 ? fallback : errorMessage(err);
+};
+
+if (!USE_MOCK_API) {
+  // an expired sign-in: refresh it; when that is no longer possible, back to the login screen
+  setSessionHooks({
+    refresh: refreshSession,
+    onExpired: () => {
+      if (state.loggedIn) void endSession();
+    },
+  });
+  // stay signed in across restarts
+  void (async () => {
+    if (!(await storedRefreshToken())) return set({ restoring: false });
+    const refreshed = await refreshSession();
+    if (refreshed !== 'ok') return set({ restoring: false });
+    try {
+      await loadAccount();
+    } catch {
+      set({ restoring: false });
+    }
+  })();
+}
+
 export const authStore = {
   get: () => state,
   subscribe: (l: () => void) => {
     listeners.add(l);
     return () => listeners.delete(l);
   },
-  /** phone + password login. Returns an error message, or null on success. */
-  loginWithPassword: (phone: string, password: string): string | null => {
+  /** phone + password login. Resolves to an error message, or null on success. */
+  loginWithPassword: async (phone: string, password: string): Promise<string | null> => {
+    if (!USE_MOCK_API) {
+      try {
+        const res = await accountApi.login(phone, password);
+        if (res.mfaRequired) return 'This account uses two-factor sign-in, which the app does not support yet.';
+        await saveTokens(res);
+        return await loadAccount();
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 'ACCOUNT_NOT_VERIFIED') {
+          // never finished sign-up: send a new code and let them verify now
+          otpIdentifier = phone;
+          await accountApi.resendOtp(phone).catch(() => undefined);
+          set({ phone, mode: 'register', profile: null, otpSentTo: null });
+          return 'VERIFY';
+        }
+        return friendly(err);
+      }
+    }
     const saved = passwords.get(phone);
     if (!saved) return 'No account found for this number. Create an account first.';
     if (saved !== password) return 'Wrong password. Try again or reset it.';
@@ -140,13 +292,22 @@ export const authStore = {
     emit();
     return null;
   },
-  /** first login on a temporary password: replace it. Returns an error message, or null on success. */
-  changeTemporaryPassword: (current: string, next: string): string | null => {
-    if (!state.phone || !state.mustChangePassword) return 'Nothing to change.';
-    if (passwords.get(state.phone) !== current) return 'The temporary password is not right.';
+  /** first login on a temporary password: replace it. Resolves to an error message, or null on success. */
+  changeTemporaryPassword: async (current: string, next: string): Promise<string | null> => {
+    if (!state.phone && !state.server) return 'Nothing to change.';
+    if (!state.mustChangePassword) return 'Nothing to change.';
     if (next === current) return 'Choose a password different from the temporary one.';
     const err = passwordError(next);
     if (err) return err;
+    if (!USE_MOCK_API) {
+      try {
+        await accountApi.changePassword(current, next);
+        return await loadAccount();
+      } catch (e) {
+        return friendly(e, 'The temporary password is not right.');
+      }
+    }
+    if (!state.phone || passwords.get(state.phone) !== current) return 'The temporary password is not right.';
     passwords.set(state.phone, next);
     temporary.delete(state.phone);
     state = { ...state, mustChangePassword: false };
@@ -154,36 +315,106 @@ export const authStore = {
     return null;
   },
   /** first login of an admin-made account, after the password: accept the terms (POST /auth/accept-terms) */
-  acceptTerms: (version: string): string | null => {
-    if (!state.phone || !state.mustAcceptTerms) return 'Nothing to accept.';
+  acceptTerms: async (version: string): Promise<string | null> => {
+    if (!state.mustAcceptTerms) return 'Nothing to accept.';
     if (state.mustChangePassword) return 'Choose your own password first.';
+    if (!USE_MOCK_API) {
+      try {
+        await accountApi.acceptTerms(version);
+        return await loadAccount();
+      } catch (e) {
+        return friendly(e, 'These terms have changed. Please read them again.');
+      }
+    }
+    if (!state.phone) return 'Nothing to accept.';
     if (version !== TERMS_VERSION) return 'These terms have changed. Please read them again.';
     termsPending.delete(state.phone);
     state = { ...state, mustAcceptTerms: false };
     emit();
     return null;
   },
-  /** OTP login: remember which number the code was sent to */
-  requestOtp: (phone: string) => {
-    state = { ...state, phone, mode: 'login', profile: null, role: roles.get(phone) ?? 'patient' };
-    emit();
-  },
-  /** register: keep the new profile + password until the number is verified */
-  requestRegistrationOtp: (phone: string, profile: Registration, password: string, role: Role = 'patient') => {
+  /** register: create the account; it is activated by the code sent to the email (if given) or the number */
+  requestRegistrationOtp: async (phone: string, profile: Registration, password: string, role: Role = 'patient'): Promise<string | null> => {
+    if (!USE_MOCK_API) {
+      try {
+        const res = await accountApi.register({
+          fullName: profile.fullName,
+          phone,
+          ...(profile.email ? { email: profile.email } : {}),
+          password,
+          role: role === 'doctor' ? 'DOCTOR' : 'PATIENT',
+          acceptedTermsVersion: TERMS_VERSION,
+        });
+        otpIdentifier = profile.email ?? phone;
+        set({ phone, mode: 'register', profile, role, otpSentTo: res.verificationSentTo });
+        return null;
+      } catch (err) {
+        return friendly(err);
+      }
+    }
     pendingPassword = password;
     pendingRole = role;
     state = { ...state, phone, mode: 'register', profile, role };
     emit();
+    return null;
   },
-  /** forgot password: returns an error message, or null when the OTP was sent */
-  requestResetOtp: (phone: string): string | null => {
+  /** forgot password: resolves to an error message, or null when the OTP was sent */
+  requestResetOtp: async (phone: string): Promise<string | null> => {
+    if (!USE_MOCK_API) {
+      try {
+        // the server answers the same whether or not the account exists
+        await accountApi.forgotPassword(phone);
+        otpIdentifier = phone;
+        set({ phone, mode: 'reset', profile: null, resetVerified: false, otpSentTo: null });
+        return null;
+      } catch (err) {
+        return friendly(err);
+      }
+    }
     if (!passwords.has(phone)) return 'No account found for this number.';
     state = { ...state, phone, mode: 'reset', profile: null, resetVerified: false };
     emit();
     return null;
   },
-  verifyOtp: (code: string) => {
-    if (code !== DEMO_OTP) return false;
+  /** send the code again */
+  resendOtp: async (): Promise<string | null> => {
+    if (USE_MOCK_API || !otpIdentifier) return null;
+    try {
+      if (state.mode === 'reset') await accountApi.forgotPassword(otpIdentifier);
+      else await accountApi.resendOtp(otpIdentifier);
+      return null;
+    } catch (err) {
+      return friendly(err);
+    }
+  },
+  /** resolves to an error message, or null when the code was accepted */
+  verifyOtp: async (code: string): Promise<string | null> => {
+    const wrong = 'That code is not correct. Please try again.';
+    if (!USE_MOCK_API) {
+      if (state.mode === 'reset') {
+        // the server checks it with the new password (POST /auth/reset-password)
+        resetCode = code;
+        set({ resetVerified: true });
+        return null;
+      }
+      if (!otpIdentifier) return 'Please start again.';
+      try {
+        const tokens = await accountApi.verifyOtp(otpIdentifier, code);
+        await saveTokens(tokens);
+        // date of birth and gender are not part of sign-up on the server: save them on the new profile
+        const reg = state.profile;
+        if (reg && state.role === 'patient') {
+          await accountApi
+            .updatePatient({ dateOfBirth: toIsoDate(reg.dob), sex: reg.gender })
+            .catch(() => undefined); // they can add it later in Edit profile
+        }
+        otpIdentifier = null;
+        return await loadAccount();
+      } catch (err) {
+        return friendly(err, 'That code is not correct or has expired. Please try again.');
+      }
+    }
+    if (code !== DEMO_OTP) return wrong;
     if (state.mode === 'reset') {
       state = { ...state, resetVerified: true };
     } else {
@@ -195,22 +426,74 @@ export const authStore = {
       state = { ...state, loggedIn: true };
     }
     emit();
-    return true;
+    return null;
   },
-  /** after a verified reset OTP */
-  setNewPassword: (password: string) => {
-    if (!state.phone || !state.resetVerified) return false;
+  /** after a verified reset OTP; resolves to an error message, or null when the password was changed */
+  setNewPassword: async (password: string): Promise<string | null> => {
+    if (!USE_MOCK_API) {
+      if (!otpIdentifier || !resetCode) return 'Please start again.';
+      try {
+        await accountApi.resetPassword(otpIdentifier, resetCode, password);
+        otpIdentifier = null;
+        resetCode = null;
+        state = { ...initial };
+        emit();
+        return null;
+      } catch (err) {
+        return friendly(err, 'The code was not correct or has expired. Go back and request a new one.');
+      }
+    }
+    if (!state.phone || !state.resetVerified) return 'Please start again.';
     passwords.set(state.phone, password);
     // a reset by OTP replaces a temporary password too
     temporary.delete(state.phone);
     state = { ...initial };
     emit();
-    return true;
+    return null;
   },
-  /** save profile changes (TODO: PATCH /patients/me once the API is connected) */
-  updateProfile: (patch: ProfileEdits) => {
-    state = { ...state, edits: { ...state.edits, ...patch } };
-    emit();
+  /**
+   * Save profile changes. With the real API the profile fields go to PATCH /patients/me
+   * (allergies and conditions one by one); medicines and readings stay on the device for now.
+   * Resolves to an error message, or null when saved.
+   */
+  updateProfile: async (patch: ProfileEdits): Promise<string | null> => {
+    if (USE_MOCK_API || !state.server) {
+      state = { ...state, edits: { ...state.edits, ...patch } };
+      emit();
+      return null;
+    }
+    const { medications, readings } = patch;
+    if (medications || readings) {
+      set({ edits: { ...state.edits, ...(medications ? { medications } : {}), ...(readings ? { readings } : {}) } });
+    }
+    const current = state.server.patient;
+    const body: PatientPatch = {};
+    if (patch.fullName !== undefined) body.fullName = patch.fullName;
+    if (patch.dob !== undefined) body.dateOfBirth = patch.dob ? toIsoDate(patch.dob) : null;
+    if (patch.gender !== undefined) body.sex = patch.gender;
+    if (patch.bloodGroup !== undefined) body.bloodGroup = patch.bloodGroup;
+    const m = patch.medical;
+    if (m) {
+      body.heightCm = m.heightCm;
+      body.emergencyContactName = m.emergencyContact?.name ?? null;
+      body.emergencyContactPhone = m.emergencyContact?.phone ?? null;
+      body.emergencyContactRelation = m.emergencyContact?.relation || null;
+    }
+    try {
+      if (Object.keys(body).length) await accountApi.updatePatient(body);
+      if (m && current) {
+        const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+        for (const a of current.allergies) if (!m.allergies.some((x) => same(x, a.allergen))) await accountApi.removeAllergy(a.id);
+        for (const x of m.allergies) if (!current.allergies.some((a) => same(x, a.allergen))) await accountApi.addAllergy(x.trim());
+        for (const c of current.conditions) if (!m.conditions.some((x) => same(x, c.conditionName))) await accountApi.removeCondition(c.id);
+        for (const x of m.conditions) if (!current.conditions.some((c) => same(x, c.conditionName))) await accountApi.addCondition(x.trim());
+      }
+      await reloadPatient();
+      return null;
+    } catch (err) {
+      await reloadPatient().catch(() => undefined);
+      return friendly(err);
+    }
   },
   addReading: (r: NewReading) => {
     const readings = [...currentReadings(), { ...r, id: newReadingId() } as Reading];
@@ -227,15 +510,20 @@ export const authStore = {
     emit();
   },
   logout: () => {
+    if (!USE_MOCK_API) {
+      void accountApi.logout().catch(() => undefined).finally(() => void endSession());
+      return;
+    }
     state = initial;
     emit();
   },
 };
 
-/** Password rules shared by register and reset: 8+ chars, a letter and a number. */
+/** Password rules shared by register and reset (as the server checks): 8+ chars, upper and lower case letters and a number. */
 export function passwordError(pw: string): string | null {
   if (pw.length < 8) return 'Use at least 8 characters';
-  if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return 'Use letters and numbers';
+  if (!/[a-z]/.test(pw) || !/[A-Z]/.test(pw)) return 'Use both capital and small letters';
+  if (!/\d/.test(pw)) return 'Add a number';
   return null;
 }
 
@@ -254,30 +542,32 @@ export function useAuth() {
   return useSyncExternalStore(authStore.subscribe, authStore.get, authStore.get);
 }
 
-/** Name/phone to show in the app: the registered profile, else the demo patient. */
+/** Name/phone to show in the app: the signed-in account (real API), the registered profile, else the demo patient. */
 export function useCurrentUser() {
   const auth = useAuth();
-  const { profile, phone, edits } = auth;
-  const fullName = edits.fullName ?? profile?.fullName ?? patient.fullName;
-  const dob = edits.dob ?? profile?.dob ?? DEMO_DOB;
+  const { profile, phone, edits, server } = auth;
+  const sp = server?.patient ?? null;
+  const fullName = server ? (sp?.user.fullName ?? server.me.fullName) : (edits.fullName ?? profile?.fullName ?? patient.fullName);
+  const dob = server ? toDmy(sp?.dateOfBirth ?? null) : (edits.dob ?? profile?.dob ?? DEMO_DOB);
   const parts = fullName.trim().split(/\s+/);
   return {
     fullName,
     firstName: parts[0],
     initials: (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase(),
-    phone: phone ? formatBdPhone(phone) : patient.phone,
-    dob,
-    age: ageFromDob(dob),
-    gender: edits.gender ?? profile?.gender ?? ('male' as Gender),
-    email: edits.email ?? profile?.email ?? '',
+    phone: phone ? formatBdPhone(phone) : server ? '' : patient.phone,
+    /** DD/MM/YYYY; empty when the user has not added it */
+    dob: dob ?? '',
+    age: dob ? ageFromDob(dob) : null,
+    gender: server ? (toGender(sp?.sex ?? null) ?? ('other' as Gender)) : (edits.gender ?? profile?.gender ?? ('male' as Gender)),
+    email: server ? (server.me.email ?? '') : (edits.email ?? profile?.email ?? ''),
     /** not collected at sign-up; the user adds it in Edit profile or medical info */
-    bloodGroup: edits.bloodGroup !== undefined ? edits.bloodGroup : profile ? null : patient.bloodGroup,
+    bloodGroup: server ? (sp?.bloodGroup ?? null) : edits.bloodGroup !== undefined ? edits.bloodGroup : profile ? null : patient.bloodGroup,
     medical: currentMedicalInfo(auth),
     medications: currentMedications(auth),
     readings: currentReadings(auth),
     /** latest weight reading (the single source for weight) */
     weightKg: readingsOf(currentReadings(auth), 'weight')[0]?.kg ?? null,
-    isNew: !!profile,
+    isNew: !!profile || !!server,
   };
 }
 

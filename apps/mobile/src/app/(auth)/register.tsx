@@ -25,6 +25,7 @@ export default function RegisterScreen() {
   const [submitted, setSubmitted] = useState(false);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [sending, setSending] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
 
   const touch = (k: string) => setTouched((t) => ({ ...t, [k]: true }));
   const show = (k: string) => submitted || touched[k];
@@ -46,16 +47,14 @@ export default function RegisterScreen() {
     setSubmitted(true);
     if (!valid || !normalized || !gender) return;
     setSending(true);
-    setTimeout(() => {
-      authStore.requestRegistrationOtp(normalized, {
-        fullName: fullName.trim(),
-        dob,
-        gender,
-        email: email.trim() || undefined,
-      }, password, role);
-      setSending(false);
-      router.push('/otp');
-    }, 600);
+    setServerError(null);
+    void authStore
+      .requestRegistrationOtp(normalized, { fullName: fullName.trim(), dob, gender, email: email.trim() || undefined }, password, role)
+      .then((err) => {
+        setSending(false);
+        if (err) setServerError(err);
+        else router.push('/otp');
+      });
   };
 
   return (
@@ -182,7 +181,7 @@ export default function RegisterScreen() {
             />
             <PasswordStrength password={password} />
             <HelperText type={show('password') && errors.password ? 'error' : 'info'} visible style={styles.helper}>
-              {show('password') && errors.password ? errors.password : 'At least 8 characters, with letters and numbers'}
+              {show('password') && errors.password ? errors.password : 'At least 8 characters, with capital and small letters and a number'}
             </HelperText>
           </View>
 
@@ -240,6 +239,11 @@ export default function RegisterScreen() {
             </HelperText>
           </View>
 
+          {serverError ? (
+            <HelperText type="error" visible style={styles.helper}>
+              {serverError}
+            </HelperText>
+          ) : null}
           <Button
             mode="contained"
             onPress={submit}

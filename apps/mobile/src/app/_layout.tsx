@@ -12,9 +12,12 @@ import { ThemeModeProvider, useThemeMode } from '@/theme/theme-mode';
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
+  // with the real API the splash stays while a saved sign-in is restored
+  const { restoring } = useAuth();
   useEffect(() => {
-    SplashScreen.hideAsync();
-  }, []);
+    if (!restoring) SplashScreen.hideAsync();
+  }, [restoring]);
+  if (restoring) return null;
 
   return (
     <ThemeModeProvider>

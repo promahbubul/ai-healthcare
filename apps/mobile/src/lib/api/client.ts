@@ -19,14 +19,26 @@ export class ApiError extends Error {
 }
 
 let accessToken: string | null = null;
-/** TODO: set from the auth flow once the backend auth API is connected (store it in expo-secure-store). */
+/** set by ./session after sign-in and every refresh */
 export function setAccessToken(token: string | null) {
   accessToken = token;
 }
 
+/**
+ * What to do when a request is refused for an expired sign-in: ./session refreshes
+ * the tokens; the auth store signs the user out when that fails. Set by the auth store.
+ */
+let sessionHooks: { refresh: () => Promise<'ok' | 'expired' | 'offline'>; onExpired: () => void } | null = null;
+export function setSessionHooks(hooks: typeof sessionHooks) {
+  sessionHooks = hooks;
+}
+
+/** sign-in endpoints answer 401 for a wrong password: never refresh-and-retry those */
+const NO_REFRESH = /^\/auth\/(login|register|verify-otp|resend-otp|refresh|forgot-password|reset-password|mfa\/verify)\b/;
+
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
-export async function apiRequest<T>(method: Method, path: string, body?: unknown): Promise<T> {
+export async function apiRequest<T>(method: Method, path: string, body?: unknown, retried = false): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   let res: Response;
@@ -50,6 +62,11 @@ export async function apiRequest<T>(method: Method, path: string, body?: unknown
   const json = (await res.json().catch(() => null)) as
     | { data?: T; error?: { code?: string; message?: string; details?: unknown } }
     | null;
+  if (res.status === 401 && !retried && sessionHooks && !NO_REFRESH.test(path)) {
+    const refreshed = await sessionHooks.refresh();
+    if (refreshed === 'ok') return apiRequest<T>(method, path, body, true);
+    if (refreshed === 'expired') sessionHooks.onExpired();
+  }
   if (!res.ok) {
     throw new ApiError(
       res.status,

@@ -6,6 +6,7 @@ import { Avatar, Button, HelperText, SegmentedButtons, Text, TextInput } from 'r
 import { BloodGroupPicker } from '@/components/blood-group-picker';
 import { SubScreen } from '@/components/sub-screen';
 import { useAppTheme } from '@/hooks/use-app-theme';
+import { USE_MOCK_API } from '@/lib/api/client';
 import { authStore, dobError, maskDob, useCurrentUser, type Gender } from '@/lib/auth-store';
 import { spacing } from '@/theme';
 
@@ -18,20 +19,29 @@ export default function EditProfileScreen() {
   const [gender, setGender] = useState<Gender>(user.gender);
   const [blood, setBlood] = useState<string | null>(user.bloodGroup);
   const [snack, setSnack] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  /** with the real API the email is the sign-in address: it cannot be changed here yet */
+  const emailLocked = !USE_MOCK_API;
 
   const nameError = name.trim().length < 2;
   const emailError = email.length > 0 && !/^\S+@\S+\.\S+$/.test(email);
-  const dobMsg = dobError(dob);
+  const dobMsg = dob ? dobError(dob) : null; // optional: may be added later
 
   const save = () => {
-    authStore.updateProfile({
-      fullName: name.trim(),
-      email: email.trim(),
-      dob,
-      gender,
-      bloodGroup: blood,
-    });
-    router.back();
+    setSaving(true);
+    void authStore
+      .updateProfile({
+        fullName: name.trim(),
+        ...(emailLocked ? {} : { email: email.trim() }),
+        dob,
+        gender,
+        bloodGroup: blood,
+      })
+      .then((err) => {
+        setSaving(false);
+        if (err) setSnack(err);
+        else router.back();
+      });
   };
 
   return (
@@ -39,7 +49,7 @@ export default function EditProfileScreen() {
       snackbar={snack}
       onDismissSnackbar={() => setSnack(null)}
       footer={
-        <Button mode="contained" disabled={nameError || emailError || !!dobMsg} onPress={save}>
+        <Button mode="contained" disabled={nameError || emailError || !!dobMsg || saving} loading={saving} onPress={save}>
           Save changes
         </Button>
       }>
@@ -72,10 +82,11 @@ export default function EditProfileScreen() {
             keyboardType="email-address"
             autoCapitalize="none"
             error={emailError}
+            disabled={emailLocked}
             left={<TextInput.Icon icon="email-outline" />}
           />
-          <HelperText type="error" visible={emailError}>
-            Enter a valid email address
+          <HelperText type={emailError ? 'error' : 'info'} visible={emailError || emailLocked}>
+            {emailError ? 'Enter a valid email address' : 'To change your email, contact support.'}
           </HelperText>
         </View>
         <View>

@@ -87,10 +87,15 @@ export default function MedicalInfoScreen() {
 
   const invalid = heightError || weightError || contactNameError || contactPhoneError || ownNumber;
 
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
   const save = () => {
     setTried(true);
     if (invalid) return;
-    authStore.updateProfile({
+    setSaving(true);
+    setSaveError(null);
+    void authStore.updateProfile({
       bloodGroup: blood,
       medical: {
         allergies,
@@ -100,18 +105,26 @@ export default function MedicalInfoScreen() {
           ? { name: contactName.trim(), relation: contactRelation.trim(), phone: contactPhoneE164! }
           : null,
       },
+    }).then((err) => {
+      setSaving(false);
+      if (err) {
+        setSaveError(err);
+        return;
+      }
+      // weight is kept as readings: a changed value becomes today's reading (shows on Home and in Trends)
+      if (weightKg !== null && weightKg !== user.weightKg) {
+        authStore.addReading({ kind: 'weight', kg: weightKg, at: new Date().toISOString() });
+      }
+      router.back();
     });
-    // weight is kept as readings: a changed value becomes today's reading (shows on Home and in Trends)
-    if (weightKg !== null && weightKg !== user.weightKg) {
-      authStore.addReading({ kind: 'weight', kg: weightKg, at: new Date().toISOString() });
-    }
-    router.back();
   };
 
   return (
     <SubScreen
+      snackbar={saveError}
+      onDismissSnackbar={() => setSaveError(null)}
       footer={
-        <Button mode="contained" onPress={save}>
+        <Button mode="contained" onPress={save} loading={saving} disabled={saving}>
           Save
         </Button>
       }>

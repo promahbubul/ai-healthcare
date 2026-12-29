@@ -42,12 +42,11 @@ export default function AcceptTermsScreen() {
     if (!agreed) return;
     setError(null);
     setSaving(true);
-    setTimeout(() => {
-      // on success the app opens by itself (the root layout watches the flag)
-      const err = authStore.acceptTerms(TERMS_VERSION);
+    // on success the app opens by itself (the root layout watches the flag)
+    void authStore.acceptTerms(TERMS_VERSION).then((err) => {
       setSaving(false);
       if (err) setError(err);
-    }, 500);
+    });
   };
 
   return (

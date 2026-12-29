@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
 import { useAppTheme } from '@/hooks/use-app-theme';
+import { USE_MOCK_API } from '@/lib/api/client';
 import { authStore, DEMO_OTP, formatBdPhone, useAuth } from '@/lib/auth-store';
 import { radius, spacing } from '@/theme';
 
@@ -15,7 +16,7 @@ const RESEND_SECONDS = 30;
 export default function OtpScreen() {
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
-  const { phone, mode } = useAuth();
+  const { phone, mode, otpSentTo } = useAuth();
   const copy = {
     login: { step: null, title: 'Enter verification code', button: 'Verify & continue' },
     register: { step: 'Step 2 of 2', title: 'Verify your number', button: 'Verify & create account' },
@@ -38,18 +39,17 @@ export default function OtpScreen() {
   const verify = (value = code) => {
     if (value.length !== LENGTH) return;
     setVerifying(true);
-    setTimeout(() => {
-      const ok = authStore.verifyOtp(value);
+    void authStore.verifyOtp(value).then((err) => {
       setVerifying(false);
-      if (!ok) {
-        setError('That code is not correct. Please try again.');
+      if (err) {
+        setError(err);
         setCode('');
         input.current?.focus();
       } else if (mode === 'reset') {
         router.replace('/new-password');
       }
       // login/register: the root layout's guard switches to the app automatically
-    }, 500);
+    });
   };
 
   const onChange = (t: string) => {
@@ -77,7 +77,7 @@ export default function OtpScreen() {
         </Text>
         <Text variant="bodyMedium" style={[styles.center, { color: colors.onSurfaceVariant }]}>
           We sent a 6-digit code to{'\n'}
-          <Text variant="titleSmall">{phone ? formatBdPhone(phone) : 'your number'}</Text>
+          <Text variant="titleSmall">{otpSentTo ?? (phone ? formatBdPhone(phone) : 'your number')}</Text>
         </Text>
 
         {/* code boxes: one hidden input drives six visual cells */}
@@ -144,7 +144,7 @@ export default function OtpScreen() {
               compact
               onPress={() => {
                 setSeconds(RESEND_SECONDS);
-                setSnack('A new code has been sent');
+                void authStore.resendOtp().then((err) => setSnack(err ?? 'A new code has been sent'));
               }}>
               Resend code
             </Button>
@@ -154,12 +154,14 @@ export default function OtpScreen() {
           Change number
         </Button>
 
-        <View style={[styles.demo, { backgroundColor: colors.warningContainer }]}>
-          <Icon name="information-outline" size={16} color={colors.onWarning} />
-          <Text variant="bodySmall" style={{ color: colors.onWarning }}>
-            Demo mode: SMS is not connected. Use code {DEMO_OTP}.
-          </Text>
-        </View>
+        {USE_MOCK_API ? (
+          <View style={[styles.demo, { backgroundColor: colors.warningContainer }]}>
+            <Icon name="information-outline" size={16} color={colors.onWarning} />
+            <Text variant="bodySmall" style={{ color: colors.onWarning }}>
+              Demo mode: SMS is not connected. Use code {DEMO_OTP}.
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       <Snackbar visible={!!snack} onDismiss={() => setSnack(null)} duration={2500}>

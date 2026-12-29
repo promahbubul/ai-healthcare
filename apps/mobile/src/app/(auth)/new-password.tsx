@@ -19,6 +19,7 @@ export default function NewPasswordScreen() {
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
 
   const pwError = passwordError(password);
   const confirmError = confirm !== password ? 'Passwords do not match' : null;
@@ -27,11 +28,12 @@ export default function NewPasswordScreen() {
     setSubmitted(true);
     if (pwError || confirmError) return;
     setSaving(true);
-    setTimeout(() => {
-      authStore.setNewPassword(password);
+    setServerError(null);
+    void authStore.setNewPassword(password).then((err) => {
       setSaving(false);
-      setDone(true);
-    }, 600);
+      if (err) setServerError(err);
+      else setDone(true);
+    });
   };
 
   const backToLogin = () => router.dismissTo('/login');
@@ -85,7 +87,7 @@ export default function NewPasswordScreen() {
             Set a new password
           </Text>
           <Text variant="bodyMedium" style={[styles.center, { color: colors.onSurfaceVariant }]}>
-            Use at least 8 characters with letters and numbers. Don’t reuse an old password.
+            Use at least 8 characters with capital and small letters and a number. Don’t reuse an old password.
           </Text>
         </View>
 
@@ -119,6 +121,11 @@ export default function NewPasswordScreen() {
           </HelperText>
         </View>
 
+        {serverError ? (
+          <HelperText type="error" visible style={styles.helper}>
+            {serverError}
+          </HelperText>
+        ) : null}
         <Button mode="contained" onPress={submit} loading={saving} disabled={saving} contentStyle={styles.bigButton} labelStyle={styles.bigLabel}>
           Save new password
         </Button>

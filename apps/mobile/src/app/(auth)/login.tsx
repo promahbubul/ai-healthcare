@@ -41,11 +41,16 @@ export default function LoginScreen() {
       return;
     }
     setBusy('password');
-    setTimeout(() => {
-      const err = authStore.loginWithPassword(normalized, password);
+    void authStore.loginWithPassword(normalized, password).then((err) => {
       setBusy(null);
+      if (err === 'VERIFY') {
+        // the account was never verified: a new code was sent
+        setLoginError(null);
+        router.push('/otp');
+        return;
+      }
       setLoginError(err); // on success the root guard opens the app
-    }, 600);
+    });
   };
 
   return (

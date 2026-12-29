@@ -70,7 +70,7 @@ export default function ProfileScreen() {
             ) : (
               <Fact label="Blood group" value="+ Add" accent onPress={() => go('/account/edit')} />
             )}
-            <Fact label="Age" value={`${user.age} yrs`} />
+            <Fact label="Age" value={user.age === null ? '—' : `${user.age} yrs`} />
             <Fact label="Records" value="5" />
           </View>
         </Card>

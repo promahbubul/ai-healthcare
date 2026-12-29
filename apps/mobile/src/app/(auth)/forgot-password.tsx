@@ -25,12 +25,11 @@ export default function ForgotPasswordScreen() {
     setTouched(true);
     if (!normalized) return;
     setSending(true);
-    setTimeout(() => {
-      const err = authStore.requestResetOtp(normalized);
+    void authStore.requestResetOtp(normalized).then((err) => {
       setSending(false);
       if (err) setServerError(err);
       else router.push('/otp');
-    }, 600);
+    });
   };
 
   return (

@@ -33,12 +33,11 @@ export default function SetPasswordScreen() {
     setError(null);
     if (currentError || pwError || confirmError) return;
     setSaving(true);
-    setTimeout(() => {
-      // on success the app opens by itself (the root layout watches the flag)
-      const err = authStore.changeTemporaryPassword(current, password);
+    // on success the app opens by itself (the root layout watches the flag)
+    void authStore.changeTemporaryPassword(current, password).then((err) => {
       setSaving(false);
       if (err) setError(err);
-    }, 600);
+    });
   };
 
   return (
@@ -84,7 +83,7 @@ export default function SetPasswordScreen() {
           />
           <PasswordStrength password={password} />
           <HelperText type={submitted && pwError ? 'error' : 'info'} visible style={styles.helper}>
-            {submitted && pwError ? pwError : 'At least 8 characters with letters and numbers'}
+            {submitted && pwError ? pwError : 'At least 8 characters, with capital and small letters and a number'}
           </HelperText>
         </View>
 
