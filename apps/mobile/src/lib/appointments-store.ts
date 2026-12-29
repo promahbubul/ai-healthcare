@@ -67,6 +67,18 @@ const videoHoursByDoctor: Record<string, [number, number]> = {
 /** the doctor sees one online patient about every 15 minutes */
 export const MINUTES_PER_SERIAL = 15;
 
+/**
+ * Most bookings a doctor takes on one day, online and clinic together. Each
+ * doctor sets their own (Profile → Bookings per day); 30 unless they change it.
+ */
+const dailyLimitByDoctor: Record<string, number> = { d4: 25 };
+export const dailyLimitFor = (doctorId: string) => dailyLimitByDoctor[doctorId] ?? 30;
+/** demo only: change a doctor's limit (the real limit comes from the doctor's profile) */
+export function setDemoDailyLimit(doctorId: string, limit: number) {
+  dailyLimitByDoctor[doctorId] = limit;
+  emit();
+}
+
 const DHAKA_OFFSET_MIN = 6 * 60; // UTC+6, no DST
 
 /** calendar day (YYYY-MM-DD) in Dhaka for a moment */
@@ -149,20 +161,33 @@ export function dhakaTime(day: string, hour: number, minute: number) {
   return new Date(new Date(local).getTime() - DHAKA_OFFSET_MIN * 60_000).toISOString();
 }
 
-/** slots for one doctor on one Dhaka day (YYYY-MM-DD), each 30 min */
-export function slotsFor(doctorId: string, day: string, now = new Date()): Slot[] {
+/** clinic times of a doctor on a Dhaka day, each 30 min, with whether someone has booked it */
+function clinicTimes(doctorId: string, day: string) {
   const hours = hoursByDoctor[doctorId] ?? [10, 11, 12];
-  const slots: Slot[] = [];
-  for (const h of hours) {
-    for (const m of [0, 30]) {
+  return hours.flatMap((h) =>
+    [0, 30].map((m) => {
       const startsAt = dhakaTime(day, h, m);
       const id = `${doctorId}@${startsAt}`;
-      const past = new Date(startsAt).getTime() <= now.getTime() + 30 * 60_000;
-      const takenByOthers = hash(id) % 3 === 0;
-      slots.push({ id, doctorId, startsAt, available: !past && !takenByOthers && !booked.has(id) });
-    }
-  }
-  return slots;
+      return { id, startsAt, taken: hash(id) % 3 === 0 || booked.has(id) };
+    }),
+  );
+}
+
+/** bookings the doctor has on a day so far, clinic and online together */
+export function dayBookings(doctorId: string, day: string, exceptId?: string) {
+  return clinicTimes(doctorId, day).filter((t) => t.taken).length + onlineTaken(doctorId, day, exceptId);
+}
+
+/** has the doctor's day reached their daily limit? */
+export const dayIsFull = (doctorId: string, day: string, exceptId?: string) => dayBookings(doctorId, day, exceptId) >= dailyLimitFor(doctorId);
+
+/** slots for one doctor on one Dhaka day (YYYY-MM-DD), each 30 min; none are free once the day is full */
+export function slotsFor(doctorId: string, day: string, now = new Date()): Slot[] {
+  const full = dayIsFull(doctorId, day);
+  return clinicTimes(doctorId, day).map(({ id, startsAt, taken }) => {
+    const past = new Date(startsAt).getTime() <= now.getTime() + 30 * 60_000;
+    return { id, doctorId, startsAt, available: !past && !taken && !full };
+  });
 }
 
 function videoSessionTimes(doctorId: string, day: string) {
@@ -175,6 +200,9 @@ export type VideoSession = {
   /** the doctor's online hours that day; every patient waits from startsAt */
   startsAt: string;
   endsAt: string;
+  /** the doctor's daily limit (clinic and online together) */
+  limit: number;
+  /** online places this day can still hold at most: the limit minus clinic bookings */
   capacity: number;
   /** serials already given */
   taken: number;
@@ -198,17 +226,17 @@ const ownSerials = (doctorId: string, day: string, exceptId?: string) =>
  */
 export function videoSessionFor(doctorId: string, day: string, now = new Date(), exceptId?: string): VideoSession {
   const { startsAt, endsAt } = videoSessionTimes(doctorId, day);
-  const capacity = Math.round((new Date(endsAt).getTime() - new Date(startsAt).getTime()) / (MINUTES_PER_SERIAL * 60_000));
-  // other patients' serials: a stable number per doctor and day, so it looks the same on every visit
-  const others = hash(`${doctorId}#${day}`) % (capacity + 1);
-  const own = ownSerials(doctorId, day, exceptId).reduce((m, a) => Math.max(m, a.serial ?? 0), 0);
-  const taken = Math.min(capacity, Math.max(others, own));
-  // the last serial must still fit before the session ends
+  const limit = dailyLimitFor(doctorId);
+  const clinic = clinicTimes(doctorId, day).filter((t) => t.taken).length;
+  const capacity = Math.max(0, limit - clinic);
+  const taken = Math.min(capacity, onlineTaken(doctorId, day, exceptId));
+  // stop taking serials shortly before the session ends
   const ended = new Date(endsAt).getTime() - MINUTES_PER_SERIAL * 60_000 <= now.getTime();
   return {
     day,
     startsAt,
     endsAt,
+    limit,
     capacity,
     taken,
     left: capacity - taken,
@@ -217,11 +245,21 @@ export function videoSessionFor(doctorId: string, day: string, now = new Date(),
   };
 }
 
+/**
+ * online serials given on a day: other patients' (a stable number per doctor and
+ * day, so it looks the same on every visit) or this demo's own, whichever is higher
+ */
+function onlineTaken(doctorId: string, day: string, exceptId?: string) {
+  const others = hash(`${doctorId}#${day}`) % 13;
+  const own = ownSerials(doctorId, day, exceptId).reduce((m, a) => Math.max(m, a.serial ?? 0), 0);
+  return Math.max(others, own);
+}
+
 /** why the patient cannot take a serial with this doctor on this day, or null */
 function serialDenial(doctorId: string, day: string, exceptId?: string): string | null {
   const session = videoSessionFor(doctorId, day, new Date(), exceptId);
   if (session.closed === 'ended') return "Today's online session is over. Please choose another date.";
-  if (session.closed === 'full') return 'No serials are left on this day. Please choose another date.';
+  if (session.closed === 'full') return `This doctor takes ${session.limit} bookings a day and this day is full. Please choose another date.`;
   if (ownSerials(doctorId, day, exceptId).length) return 'You already have a serial with this doctor on this day.';
   return null;
 }
@@ -261,6 +299,9 @@ function checkHold(slotId: string): string | null {
     return `Your ${HOLD_MINUTES}-minute hold expired. Please pick a time again.`;
   }
   const slot = findSlot(slotId);
+  if (slot && dayIsFull(slot.doctorId, dhakaDay(new Date(slot.startsAt)))) {
+    return `This doctor takes ${dailyLimitFor(slot.doctorId)} bookings a day and this day is full. Please choose another date.`;
+  }
   if (!slot || !slot.available) return 'This time is no longer available. Please pick another slot.';
   return null;
 }

@@ -452,7 +452,7 @@ function SerialCard({ session, sameDay }: { session: VideoSession; sameDay: bool
       ? 'Your serial is already on this day. Pick another date.'
       : session.closed === 'ended'
         ? `Today's online session (${hours}) is over. Pick another date.`
-        : `All ${session.capacity} serials on this day are taken. Pick another date.`;
+        : `This doctor takes ${session.limit} patients a day and this day is full. Pick another date.`;
     return (
       <View style={[styles.empty, { backgroundColor: colors.surfaceVariant }]}>
         <Icon name="calendar-remove-outline" size={28} color={colors.onSurfaceVariant} />
@@ -484,7 +484,7 @@ function SerialCard({ session, sameDay }: { session: VideoSession; sameDay: bool
       </View>
       <Text variant="bodySmall" style={{ color: colors.onPrimaryContainer }}>
         {session.taken ? `${session.taken} ${session.taken === 1 ? 'patient has' : 'patients have'} a serial already · ` : ''}
-        {session.left} of {session.capacity} left
+        {session.left} {session.left === 1 ? 'place' : 'places'} left (the doctor takes {session.limit} patients a day)
       </Text>
       <View style={styles.serialSteps}>
         <PolicyRow icon="clock-outline" text={`No time to pick. Be ready from ${formatTime(session.startsAt)}; the doctor sees patients one by one in serial order.`} />

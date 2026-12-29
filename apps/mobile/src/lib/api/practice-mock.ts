@@ -84,6 +84,7 @@ function demoProfile(): MyDoctorProfile {
     registrationNumber: 'A-54321',
     verificationStatus: 'APPROVED',
     autoConfirmBookings: false,
+    dailyBookingLimit: 30,
     latestVerification: {
       status: 'APPROVED',
       reviewNotes: null,
@@ -147,6 +148,11 @@ export async function updateMyProfile(body: UpdateDoctorRequest): Promise<MyDoct
   if (body.consultationFee !== undefined) p.consultationFee = String(body.consultationFee);
   if (body.languages !== undefined) p.languages = body.languages;
   if (body.autoConfirmBookings !== undefined) p.autoConfirmBookings = body.autoConfirmBookings;
+  if (body.dailyBookingLimit !== undefined) {
+    const n = body.dailyBookingLimit;
+    if (!Number.isInteger(n) || n < 1 || n > 100) throw new ApiError(400, 'VALIDATION_ERROR', 'Choose a number from 1 to 100');
+    p.dailyBookingLimit = n;
+  }
   if (body.specialtyIds) p.specialties = SPECIALTIES.filter((s) => body.specialtyIds!.includes(s.id));
   return clone(p);
 }

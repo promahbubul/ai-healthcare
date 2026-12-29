@@ -28,6 +28,8 @@ export type MyDoctorProfile = {
   verificationStatus: VerificationStatus;
   /** false = every booking waits for the doctor to confirm it */
   autoConfirmBookings: boolean;
+  /** most bookings taken on one day, online and in-person together (default 30) */
+  dailyBookingLimit: number;
   latestVerification: {
     status: 'PENDING' | 'APPROVED' | 'REJECTED';
     reviewNotes: string | null;
@@ -80,7 +82,12 @@ export type ApplyRequest = {
 /** PATCH /doctors/me */
 export type UpdateDoctorRequest = Partial<Omit<ApplyRequest, 'registrationNumber' | 'credentialType' | 'credentialRef'>> & {
   autoConfirmBookings?: boolean;
+  /** 1–100 */
+  dailyBookingLimit?: number;
 };
+
+/** the range PATCH /doctors/me accepts for dailyBookingLimit */
+export const DAILY_LIMIT = { min: 1, max: 100, default: 30 } as const;
 
 // ───────── Schedule ─────────
 
