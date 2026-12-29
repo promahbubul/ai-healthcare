@@ -3,23 +3,29 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Button, HelperText, IconButton, Text } from 'react-native-paper';
 
-import { Icon } from '@/components/icon';
+import { Icon, type IconName } from '@/components/icon';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { canUseCamera, formatBytes, MAX_CERT_MB, pickCertificateFile, PickError, takeCertificatePhoto, type PickedFile } from '@/lib/credential-upload';
 import { radius, spacing } from '@/theme';
 
-/** Choose the BMDC certificate: a photo from the camera, or a PDF/JPG/PNG file. */
+/** Choose a paper (the BMDC certificate by default): a photo from the camera, or a PDF/JPG/PNG file. */
 export function CertificatePicker({
   value,
   onChange,
   error,
   disabled,
+  title = 'BMDC registration certificate',
+  hint = 'A clear photo or PDF where your name and registration number can be read.',
+  icon = 'file-certificate-outline',
 }: {
   value: PickedFile | null;
   onChange: (f: PickedFile | null) => void;
   /** shown under the box, e.g. "Add your certificate" */
   error?: string | null;
   disabled?: boolean;
+  title?: string;
+  hint?: string;
+  icon?: IconName;
 }) {
   const { colors } = useAppTheme();
   const [pickError, setPickError] = useState<string | null>(null);
@@ -65,12 +71,12 @@ export function CertificatePicker({
           </View>
         ) : (
           <View style={styles.empty}>
-            <Icon name="file-certificate-outline" size={28} color={colors.primary} />
+            <Icon name={icon} size={28} color={colors.primary} />
             <Text variant="bodyMedium" style={[styles.bold, styles.centerText]}>
-              BMDC registration certificate
+              {title}
             </Text>
             <Text variant="bodySmall" style={[styles.centerText, { color: colors.onSurfaceVariant }]}>
-              A clear photo or PDF where your name and registration number can be read. PDF, JPG or PNG, up to {MAX_CERT_MB} MB.
+              {hint} PDF, JPG or PNG, up to {MAX_CERT_MB} MB.
             </Text>
           </View>
         )}

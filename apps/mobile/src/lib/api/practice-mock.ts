@@ -7,7 +7,7 @@
  *
  * ⚠️ DEMO DATA ONLY. Patients, notes and medicines below are made up.
  */
-import { authStore } from '@/lib/auth-store';
+import { authStore, DEMO_WALKIN_DOCTOR } from '@/lib/auth-store';
 
 import { ApiError } from './client';
 import { parseMeetLink } from '@/lib/meet-link';
@@ -19,7 +19,9 @@ import type {
   CompleteRequest,
   CreateTimeOffRequest,
   CredentialDocument,
+  CredentialDocumentStatus,
   CredentialMime,
+  DocumentKind,
   DoctorAppointment,
   DoctorIntake,
   MyDoctorProfile,
@@ -33,6 +35,7 @@ import type {
   TimeOff,
   UpdateDoctorRequest,
   UpdateSummaryRequest,
+  UploadedDocument,
   VisitSummary,
   VideoState,
 } from './practice-types';
@@ -103,9 +106,45 @@ function key() {
   return authStore.get().phone ?? 'demo';
 }
 
+/** A doctor an admin added in person: application pending, specialist, the degree still to upload. */
+function walkInProfile(): MyDoctorProfile {
+  return {
+    ...demoProfile(),
+    id: newId('doc'),
+    fullName: 'Dr. Nasrin Sultana',
+    bio: null,
+    experienceYears: 12,
+    consultationFee: '1000',
+    languages: ['bn'],
+    verified: false,
+    specialties: [SPECIALTIES[1]],
+    clinics: [],
+    registrationNumber: 'A-77001',
+    verificationStatus: 'PENDING',
+    latestVerification: {
+      status: 'PENDING',
+      reviewNotes: null,
+      reviewedAt: null,
+      createdAt: iso(Date.now() - DAY),
+      documentStatus: 'AVAILABLE',
+      documentMimeType: 'image/jpeg',
+      documentUploadedAt: iso(Date.now() - DAY),
+      isSpecialist: true,
+      specialistDegree: 'MD (Cardiology)',
+    },
+  };
+}
+
 function me(): MyDoctorProfile {
   const k = key();
   let p = profiles.get(k);
+  if (!p && k === DEMO_WALKIN_DOCTOR.phone) {
+    p = walkInProfile();
+    // the admin uploaded both sides of the NID with the certificate
+    papersOf(k).set('NID_FRONT', { status: 'AVAILABLE', mimeType: 'image/jpeg', uploadedAt: iso(Date.now() - DAY) });
+    papersOf(k).set('NID_BACK', { status: 'AVAILABLE', mimeType: 'image/jpeg', uploadedAt: iso(Date.now() - DAY) });
+    profiles.set(k, p);
+  }
   if (!p) {
     const reg = authStore.get().profile;
     p = reg
@@ -134,9 +173,44 @@ function requireVerified() {
   if (me().verificationStatus !== 'APPROVED') throw new ApiError(403, 'DOCTOR_NOT_VERIFIED', 'Only verified doctors can do this');
 }
 
+const PAPER_LABEL: Record<DocumentKind, string> = {
+  BMDC_CERTIFICATE: 'BMDC registration certificate',
+  NID_FRONT: 'National ID card (front)',
+  NID_BACK: 'National ID card (back)',
+  SPECIALIST_DEGREE: 'Specialist degree certificate',
+};
+
+type Paper = { status: CredentialDocumentStatus; mimeType: string; uploadedAt: string | null };
+/** NID and degree papers for each phone's application (the BMDC certificate lives on latestVerification) */
+const papers = new Map<string, Map<DocumentKind, Paper>>();
+function papersOf(k = key()) {
+  let m = papers.get(k);
+  if (!m) papers.set(k, (m = new Map()));
+  return m;
+}
+
+/** like the API: every paper the application asks for, and which are missing */
+function withDocuments(p: MyDoctorProfile): MyDoctorProfile {
+  const v = p.latestVerification;
+  if (!v) return p;
+  const own = papersOf();
+  const kinds: DocumentKind[] = ['BMDC_CERTIFICATE', 'NID_FRONT', 'NID_BACK', ...(v.isSpecialist ? (['SPECIALIST_DEGREE'] as const) : [])];
+  const documents = kinds.map((kind) => {
+    const d =
+      kind === 'BMDC_CERTIFICATE'
+        ? { status: v.documentStatus ?? null, mimeType: v.documentMimeType ?? null, uploadedAt: v.documentUploadedAt ?? null }
+        : (own.get(kind) ?? { status: null, mimeType: null, uploadedAt: null });
+    return { kind, label: PAPER_LABEL[kind], required: true, ...d };
+  });
+  return {
+    ...p,
+    latestVerification: { ...v, documents, missingDocuments: documents.filter((d) => d.status !== 'AVAILABLE').map((d) => d.kind) },
+  };
+}
+
 export async function getMyProfile(): Promise<MyDoctorProfile> {
   await wait(300);
-  return clone(me());
+  return clone(withDocuments(me()));
 }
 
 export async function updateMyProfile(body: UpdateDoctorRequest): Promise<MyDoctorProfile> {
@@ -156,6 +230,7 @@ export async function apply(body: ApplyRequest): Promise<MyDoctorProfile> {
   const p = me();
   if (p.verificationStatus === 'PENDING') throw conflict('APPLICATION_PENDING', 'Your application is already under review');
   if (p.verificationStatus === 'APPROVED') throw conflict('ALREADY_VERIFIED', 'Your account is already verified');
+  if (body.isSpecialist && !body.specialistDegree?.trim()) throw new ApiError(400, 'VALIDATION_ERROR', 'Name your specialist degree');
   const specialties = SPECIALTIES.filter((s) => body.specialtyIds.includes(s.id));
   if (specialties.length !== new Set(body.specialtyIds).size) throw new ApiError(400, 'VALIDATION_ERROR', 'One or more specialties do not exist');
   Object.assign(p, {
@@ -166,9 +241,18 @@ export async function apply(body: ApplyRequest): Promise<MyDoctorProfile> {
     languages: body.languages,
     specialties,
     verificationStatus: 'PENDING',
-    latestVerification: { status: 'PENDING', reviewNotes: null, reviewedAt: null, createdAt: iso(Date.now()) },
+    latestVerification: {
+      status: 'PENDING',
+      reviewNotes: null,
+      reviewedAt: null,
+      createdAt: iso(Date.now()),
+      isSpecialist: !!body.isSpecialist,
+      specialistDegree: body.isSpecialist ? (body.specialistDegree ?? null) : null,
+    },
   } satisfies Partial<MyDoctorProfile>);
-  return clone(p);
+  // a new application starts with no papers
+  papersOf().clear();
+  return clone(withDocuments(p));
 }
 
 // Certificate upload: start → file to storage → complete (backend credential.service).
@@ -185,41 +269,60 @@ function pendingVerification() {
   return p.latestVerification;
 }
 
-export async function startCredentialUpload(body: { mimeType: CredentialMime; sizeBytes: number }): Promise<StartCredentialUploadResponse> {
+export const startCredentialUpload = (body: { mimeType: CredentialMime; sizeBytes: number }) => startDocumentUpload('BMDC_CERTIFICATE', body);
+
+export async function startDocumentUpload(kind: DocumentKind, body: { mimeType: CredentialMime; sizeBytes: number }): Promise<StartCredentialUploadResponse> {
   await wait(300);
   const v = pendingVerification();
+  if (kind === 'SPECIALIST_DEGREE' && !v.isSpecialist) throw conflict('NOT_A_SPECIALIST', 'The application does not claim a specialist degree');
   if (!['application/pdf', 'image/jpeg', 'image/png'].includes(body.mimeType)) throw new ApiError(400, 'VALIDATION_ERROR', 'Use a PDF, JPG or PNG file');
   if (body.sizeBytes > MAX_UPLOAD_BYTES) throw new ApiError(413, 'PAYLOAD_TOO_LARGE', 'Files must be 10 MB or smaller');
-  stored.delete(key());
-  Object.assign(v, { documentStatus: 'PENDING_UPLOAD', documentMimeType: body.mimeType, documentUploadedAt: null });
+  stored.delete(`${key()}:${kind}`);
+  if (kind === 'BMDC_CERTIFICATE') Object.assign(v, { documentStatus: 'PENDING_UPLOAD', documentMimeType: body.mimeType, documentUploadedAt: null });
+  else papersOf().set(kind, { status: 'PENDING_UPLOAD', mimeType: body.mimeType, uploadedAt: null });
   return {
     verificationId: 'ver_demo',
-    upload: { method: 'POST', url: 'mock://storage', fields: {}, fileField: 'file', maxBytes: MAX_UPLOAD_BYTES, expiresAt: iso(Date.now() + HOUR) },
+    upload: { method: 'POST', url: `mock://storage/${kind}`, fields: {}, fileField: 'file', maxBytes: MAX_UPLOAD_BYTES, expiresAt: iso(Date.now() + HOUR) },
   };
 }
 
 /** Demo stand-in for the storage upload (the real app posts the file to upload.url). */
-export async function receiveFile(sizeBytes: number) {
+export async function receiveFile(sizeBytes: number, kind: DocumentKind = 'BMDC_CERTIFICATE') {
   await wait(800);
   if (sizeBytes > MAX_UPLOAD_BYTES) throw new ApiError(413, 'PAYLOAD_TOO_LARGE', 'File is too large');
-  stored.set(key(), sizeBytes);
+  stored.set(`${key()}:${kind}`, sizeBytes);
 }
 
 export async function completeCredentialUpload(): Promise<CredentialDocument> {
+  const d = await completeDocumentUpload('BMDC_CERTIFICATE');
+  return { verificationId: d.verificationId, documentStatus: d.status, mimeType: d.mimeType, uploadedAt: d.uploadedAt };
+}
+
+export async function completeDocumentUpload(kind: DocumentKind): Promise<UploadedDocument> {
   await wait(500);
   const v = pendingVerification();
-  const view = () => ({ verificationId: 'ver_demo', documentStatus: v.documentStatus ?? null, mimeType: v.documentMimeType ?? null, uploadedAt: v.documentUploadedAt ?? null });
-  if (v.documentStatus === 'AVAILABLE') return view();
-  if (v.documentStatus !== 'PENDING_UPLOAD') throw conflict('UPLOAD_NOT_STARTED', 'Start the upload first');
-  if (!stored.has(key())) throw conflict('UPLOAD_NOT_FOUND', 'The file has not been uploaded yet');
-  Object.assign(v, { documentStatus: 'AVAILABLE', documentUploadedAt: iso(Date.now()) });
-  return view();
+  const current: Paper | undefined =
+    kind === 'BMDC_CERTIFICATE'
+      ? v.documentStatus
+        ? { status: v.documentStatus, mimeType: v.documentMimeType ?? '', uploadedAt: v.documentUploadedAt ?? null }
+        : undefined
+      : papersOf().get(kind);
+  const view = (d: Paper): UploadedDocument => ({ verificationId: 'ver_demo', kind, status: d.status, mimeType: d.mimeType, uploadedAt: d.uploadedAt });
+  if (current?.status === 'AVAILABLE') return view(current);
+  if (current?.status !== 'PENDING_UPLOAD') throw conflict('UPLOAD_NOT_STARTED', 'Start the upload first');
+  if (!stored.has(`${key()}:${kind}`)) throw conflict('UPLOAD_NOT_FOUND', 'The file has not been uploaded yet');
+  const done: Paper = { ...current, status: 'AVAILABLE', uploadedAt: iso(Date.now()) };
+  if (kind === 'BMDC_CERTIFICATE') Object.assign(v, { documentStatus: 'AVAILABLE', documentUploadedAt: done.uploadedAt });
+  else papersOf().set(kind, done);
+  return view(done);
 }
 
 /** Demo only: what an admin's decision looks like on the doctor's side. Not a backend endpoint. */
 export function demoApprove() {
   const p = me();
   if (p.verificationStatus !== 'PENDING') return;
+  // an admin cannot approve before the papers are in
+  if (withDocuments(p).latestVerification?.missingDocuments?.length) return;
   p.verificationStatus = 'APPROVED';
   p.verified = true;
   p.latestVerification = { ...p.latestVerification!, status: 'APPROVED', reviewedAt: iso(Date.now()) };

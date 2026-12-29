@@ -37,7 +37,40 @@ export type MyDoctorProfile = {
     documentStatus?: CredentialDocumentStatus | null;
     documentMimeType?: string | null;
     documentUploadedAt?: string | null;
+    /** claims a specialist degree; its certificate is then required */
+    isSpecialist?: boolean;
+    specialistDegree?: string | null;
+    /** every paper the application asks for, uploaded or not */
+    documents?: VerificationDocumentView[];
+    /** required papers not uploaded yet; an admin cannot approve until this is empty */
+    missingDocuments?: DocumentKind[];
   } | null;
+};
+
+/** The papers an application carries: BMDC certificate, NID front and back, and a specialist's degree. */
+export type DocumentKind = 'BMDC_CERTIFICATE' | 'NID_FRONT' | 'NID_BACK' | 'SPECIALIST_DEGREE';
+export type VerificationDocumentView = {
+  kind: DocumentKind;
+  label: string;
+  required: boolean;
+  status: CredentialDocumentStatus | null;
+  mimeType: string | null;
+  uploadedAt: string | null;
+};
+/** URL segment of each paper: /doctors/me/documents/:kind */
+export const DOCUMENT_PATH: Record<DocumentKind, string> = {
+  BMDC_CERTIFICATE: 'bmdc-certificate',
+  NID_FRONT: 'nid-front',
+  NID_BACK: 'nid-back',
+  SPECIALIST_DEGREE: 'specialist-degree',
+};
+/** POST /doctors/me/documents/:kind/complete */
+export type UploadedDocument = {
+  verificationId: string;
+  kind: DocumentKind;
+  status: CredentialDocumentStatus | null;
+  mimeType: string | null;
+  uploadedAt: string | null;
 };
 
 /** PENDING_UPLOAD = started but the file never arrived; REJECTED = failed the file check. */
@@ -70,6 +103,10 @@ export type ApplyRequest = {
   registrationNumber: string;
   credentialType?: string;
   credentialRef?: string;
+  /** claims a specialist degree (FCPS, MD, MS…) */
+  isSpecialist?: boolean;
+  /** e.g. "FCPS (Medicine)"; required when isSpecialist */
+  specialistDegree?: string;
   bio: string;
   experienceYears: number;
   consultationFee: number;
@@ -78,7 +115,7 @@ export type ApplyRequest = {
 };
 
 /** PATCH /doctors/me */
-export type UpdateDoctorRequest = Partial<Omit<ApplyRequest, 'registrationNumber' | 'credentialType' | 'credentialRef'>> & {
+export type UpdateDoctorRequest = Partial<Omit<ApplyRequest, 'registrationNumber' | 'credentialType' | 'credentialRef' | 'isSpecialist' | 'specialistDegree'>> & {
   autoConfirmBookings?: boolean;
 };
 

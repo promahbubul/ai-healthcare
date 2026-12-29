@@ -12,6 +12,8 @@ export const DEMO_OTP = '123456';
 export const DEMO_ACCOUNT = { phone: '+8801712345678', password: 'Health123' };
 /** demo verified doctor (Dr. Farhana Akter) */
 export const DEMO_DOCTOR_ACCOUNT = { phone: '+8801812345678', password: 'Doctor123' };
+/** A doctor an admin added in person: signs in with the temporary password and must choose their own. */
+export const DEMO_WALKIN_DOCTOR = { phone: '+8801612345678', password: 'Temp1234' };
 
 /** Patient or doctor: decides which tabs the app shows (backend roles PATIENT / DOCTOR). */
 export type Role = 'patient' | 'doctor';
@@ -89,10 +91,12 @@ type AuthState = {
   profile: Registration | null;
   /** reset flow: true once the OTP was verified, so a new password may be set */
   resetVerified: boolean;
+  /** signed in with a temporary password an admin gave: must choose their own before anything else */
+  mustChangePassword: boolean;
   edits: ProfileEdits;
 };
 
-const initial: AuthState = { loggedIn: false, role: 'patient', phone: null, mode: 'login', profile: null, resetVerified: false, edits: {} };
+const initial: AuthState = { loggedIn: false, role: 'patient', phone: null, mode: 'login', profile: null, resetVerified: false, mustChangePassword: false, edits: {} };
 let state: AuthState = initial;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
@@ -101,11 +105,15 @@ const emit = () => listeners.forEach((l) => l());
 const passwords = new Map<string, string>([
   [DEMO_ACCOUNT.phone, DEMO_ACCOUNT.password],
   [DEMO_DOCTOR_ACCOUNT.phone, DEMO_DOCTOR_ACCOUNT.password],
+  [DEMO_WALKIN_DOCTOR.phone, DEMO_WALKIN_DOCTOR.password],
 ]);
+/** Demo "server": accounts still on an admin's temporary password. */
+const temporary = new Set<string>([DEMO_WALKIN_DOCTOR.phone]);
 /** Demo "server": phone -> role. One account has one role here, as in the app's sign-up. */
 const roles = new Map<string, Role>([
   [DEMO_ACCOUNT.phone, 'patient'],
   [DEMO_DOCTOR_ACCOUNT.phone, 'doctor'],
+  [DEMO_WALKIN_DOCTOR.phone, 'doctor'],
 ]);
 let pendingPassword: string | null = null;
 let pendingRole: Role = 'patient';
@@ -121,7 +129,20 @@ export const authStore = {
     const saved = passwords.get(phone);
     if (!saved) return 'No account found for this number. Create an account first.';
     if (saved !== password) return 'Wrong password. Try again or reset it.';
-    state = { ...initial, loggedIn: true, phone, role: roles.get(phone) ?? 'patient' };
+    state = { ...initial, loggedIn: true, phone, role: roles.get(phone) ?? 'patient', mustChangePassword: temporary.has(phone) };
+    emit();
+    return null;
+  },
+  /** first login on a temporary password: replace it. Returns an error message, or null on success. */
+  changeTemporaryPassword: (current: string, next: string): string | null => {
+    if (!state.phone || !state.mustChangePassword) return 'Nothing to change.';
+    if (passwords.get(state.phone) !== current) return 'The temporary password is not right.';
+    if (next === current) return 'Choose a password different from the temporary one.';
+    const err = passwordError(next);
+    if (err) return err;
+    passwords.set(state.phone, next);
+    temporary.delete(state.phone);
+    state = { ...state, mustChangePassword: false };
     emit();
     return null;
   },
@@ -163,6 +184,8 @@ export const authStore = {
   setNewPassword: (password: string) => {
     if (!state.phone || !state.resetVerified) return false;
     passwords.set(state.phone, password);
+    // a reset by OTP replaces a temporary password too
+    temporary.delete(state.phone);
     state = { ...initial };
     emit();
     return true;

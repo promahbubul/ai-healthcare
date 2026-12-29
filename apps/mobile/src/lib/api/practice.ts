@@ -9,6 +9,8 @@ import type {
   ApplyRequest,
   CredentialDocument,
   CredentialMime,
+  DocumentKind,
+  UploadedDocument,
   AppointmentScope,
   Availability,
   CompleteRequest,
@@ -29,6 +31,7 @@ import type {
   VisitSummary,
   VideoState,
 } from './practice-types';
+import { DOCUMENT_PATH } from './practice-types';
 import type { Paginated } from './types';
 
 const enc = encodeURIComponent;
@@ -46,6 +49,11 @@ export const practiceApi = {
   /** Step 3, after the file is in storage: the server checks the file. */
   completeCredentialUpload: (): Promise<CredentialDocument> =>
     real ? apiRequest('POST', '/doctors/me/credential-document/complete') : mock.completeCredentialUpload(),
+  // any paper of the application: BMDC certificate, NID front/back, specialist degree
+  startDocumentUpload: (kind: DocumentKind, body: { mimeType: CredentialMime; sizeBytes: number }): Promise<StartCredentialUploadResponse> =>
+    real ? apiRequest('POST', `/doctors/me/documents/${DOCUMENT_PATH[kind]}`, body) : mock.startDocumentUpload(kind, body),
+  completeDocumentUpload: (kind: DocumentKind): Promise<UploadedDocument> =>
+    real ? apiRequest('POST', `/doctors/me/documents/${DOCUMENT_PATH[kind]}/complete`) : mock.completeDocumentUpload(kind),
   specialties: (): Promise<SpecialtyRef[]> =>
     real ? apiRequest('GET', '/specialties') : Promise.resolve(mock.SPECIALTIES.map((s) => ({ ...s }))),
 

@@ -1,5 +1,6 @@
 /**
- * BMDC certificate: pick (camera or file), then upload in the backend's three steps:
+ * Application papers (BMDC certificate, NID front and back, specialist degree):
+ * pick (camera or file), then upload in the backend's three steps:
  * start (server gives signed upload instructions) → POST the file straight to
  * storage → complete (server checks the file's real type and size).
  */
@@ -10,7 +11,7 @@ import { Platform } from 'react-native';
 import { ApiError, USE_MOCK_API } from './api/client';
 import { practiceApi } from './api/practice';
 import { receiveFile } from './api/practice-mock';
-import type { CredentialDocument, CredentialMime } from './api/practice-types';
+import type { CredentialMime, DocumentKind, UploadedDocument } from './api/practice-types';
 
 export const MAX_CERT_MB = 10;
 const MAX_BYTES = MAX_CERT_MB * 1024 * 1024;
@@ -78,12 +79,12 @@ export async function takeCertificatePhoto(): Promise<PickedFile | null> {
 
 export const canUseCamera = Platform.OS !== 'web';
 
-/** Upload for the application under review (it must be PENDING). */
-export async function uploadCertificate(f: PickedFile): Promise<CredentialDocument> {
-  const { upload } = await practiceApi.startCredentialUpload({ mimeType: f.mimeType, sizeBytes: f.sizeBytes });
+/** Upload a paper for the application under review (it must be PENDING). */
+export async function uploadDocument(kind: DocumentKind, f: PickedFile): Promise<UploadedDocument> {
+  const { upload } = await practiceApi.startDocumentUpload(kind, { mimeType: f.mimeType, sizeBytes: f.sizeBytes });
 
   if (USE_MOCK_API) {
-    await receiveFile(f.sizeBytes);
+    await receiveFile(f.sizeBytes, kind);
   } else {
     const form = new FormData();
     for (const [k, v] of Object.entries(upload.fields)) form.append(k, v);
@@ -103,7 +104,9 @@ export async function uploadCertificate(f: PickedFile): Promise<CredentialDocume
     if (!res.ok) throw new ApiError(res.status, 'UPLOAD_FAILED', res.status === 413 ? `The file is larger than ${MAX_CERT_MB} MB.` : 'The upload failed. Please try again.');
   }
 
-  return practiceApi.completeCredentialUpload();
+  return practiceApi.completeDocumentUpload(kind);
 }
+
+export const uploadCertificate = (f: PickedFile) => uploadDocument('BMDC_CERTIFICATE', f);
 
 export const formatBytes = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
