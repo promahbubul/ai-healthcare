@@ -25,9 +25,9 @@ export default function RootLayout() {
 
 function ThemedApp() {
   const { scheme } = useThemeMode();
-  const { loggedIn, role, mustChangePassword } = useAuth();
-  // an admin-made account sees nothing but "choose your password" until it has one
-  const ready = loggedIn && !mustChangePassword;
+  const { loggedIn, role, mustChangePassword, mustAcceptTerms } = useAuth();
+  // an admin-made account sees only "choose your password", then the terms, until it has done both
+  const ready = loggedIn && !mustChangePassword && !mustAcceptTerms;
   const paperTheme = scheme === 'dark' ? darkTheme : lightTheme;
   const navBase = scheme === 'dark' ? DarkTheme : DefaultTheme;
 
@@ -55,6 +55,9 @@ function ThemedApp() {
           </Stack.Protected>
           <Stack.Protected guard={loggedIn && mustChangePassword}>
             <Stack.Screen name="set-password" />
+          </Stack.Protected>
+          <Stack.Protected guard={loggedIn && !mustChangePassword && mustAcceptTerms}>
+            <Stack.Screen name="accept-terms" />
           </Stack.Protected>
           <Stack.Protected guard={ready && role === 'doctor'}>
             <Stack.Screen name="practice" />

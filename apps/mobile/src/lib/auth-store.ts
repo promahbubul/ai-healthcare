@@ -12,8 +12,10 @@ export const DEMO_OTP = '123456';
 export const DEMO_ACCOUNT = { phone: '+8801712345678', password: 'Health123' };
 /** demo verified doctor (Dr. Farhana Akter) */
 export const DEMO_DOCTOR_ACCOUNT = { phone: '+8801812345678', password: 'Doctor123' };
-/** A doctor an admin added in person: signs in with the temporary password and must choose their own. */
+/** A doctor an admin added in person: signs in with the temporary password and must choose their own, then accept the terms. */
 export const DEMO_WALKIN_DOCTOR = { phone: '+8801612345678', password: 'Temp1234' };
+/** Terms of service and privacy policy version (backend TERMS_VERSION; sent to POST /auth/accept-terms). */
+export const TERMS_VERSION = '2026-12-v1';
 
 /** Patient or doctor: decides which tabs the app shows (backend roles PATIENT / DOCTOR). */
 export type Role = 'patient' | 'doctor';
@@ -93,10 +95,12 @@ type AuthState = {
   resetVerified: boolean;
   /** signed in with a temporary password an admin gave: must choose their own before anything else */
   mustChangePassword: boolean;
+  /** an admin signed this account up, so its owner has not accepted the terms yet */
+  mustAcceptTerms: boolean;
   edits: ProfileEdits;
 };
 
-const initial: AuthState = { loggedIn: false, role: 'patient', phone: null, mode: 'login', profile: null, resetVerified: false, mustChangePassword: false, edits: {} };
+const initial: AuthState = { loggedIn: false, role: 'patient', phone: null, mode: 'login', profile: null, resetVerified: false, mustChangePassword: false, mustAcceptTerms: false, edits: {} };
 let state: AuthState = initial;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
@@ -109,6 +113,8 @@ const passwords = new Map<string, string>([
 ]);
 /** Demo "server": accounts still on an admin's temporary password. */
 const temporary = new Set<string>([DEMO_WALKIN_DOCTOR.phone]);
+/** Demo "server": accounts an admin made whose owner has not accepted the terms. */
+const termsPending = new Set<string>([DEMO_WALKIN_DOCTOR.phone]);
 /** Demo "server": phone -> role. One account has one role here, as in the app's sign-up. */
 const roles = new Map<string, Role>([
   [DEMO_ACCOUNT.phone, 'patient'],
@@ -129,7 +135,7 @@ export const authStore = {
     const saved = passwords.get(phone);
     if (!saved) return 'No account found for this number. Create an account first.';
     if (saved !== password) return 'Wrong password. Try again or reset it.';
-    state = { ...initial, loggedIn: true, phone, role: roles.get(phone) ?? 'patient', mustChangePassword: temporary.has(phone) };
+    state = { ...initial, loggedIn: true, phone, role: roles.get(phone) ?? 'patient', mustChangePassword: temporary.has(phone), mustAcceptTerms: termsPending.has(phone) };
     emit();
     return null;
   },
@@ -143,6 +149,16 @@ export const authStore = {
     passwords.set(state.phone, next);
     temporary.delete(state.phone);
     state = { ...state, mustChangePassword: false };
+    emit();
+    return null;
+  },
+  /** first login of an admin-made account, after the password: accept the terms (POST /auth/accept-terms) */
+  acceptTerms: (version: string): string | null => {
+    if (!state.phone || !state.mustAcceptTerms) return 'Nothing to accept.';
+    if (state.mustChangePassword) return 'Choose your own password first.';
+    if (version !== TERMS_VERSION) return 'These terms have changed. Please read them again.';
+    termsPending.delete(state.phone);
+    state = { ...state, mustAcceptTerms: false };
     emit();
     return null;
   },
