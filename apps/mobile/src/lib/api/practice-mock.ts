@@ -227,13 +227,63 @@ export function demoApprove() {
 
 // ───────────────────────────── Schedule ─────────────────────────────
 
+type DemoRule = { weekday: number; startTime: string; endTime: string; type: 'IN_PERSON' | 'ONLINE'; maxPatients: number };
+
+// weekday 0 = Sunday. Clinic evenings Sat/Mon/Wed, online afternoons Sun/Tue/Thu, Friday off.
+const DEFAULT_WEEK: DemoRule[] = [
+  ...[6, 1, 3].map((weekday) => ({ weekday, startTime: '17:00', endTime: '21:00', type: 'IN_PERSON' as const, maxPatients: 30 })),
+  ...[0, 2, 4].map((weekday) => ({ weekday, startTime: '13:00', endTime: '15:00', type: 'ONLINE' as const, maxPatients: 25 })),
+];
+
+/**
+ * Today is built around the moment the app opens, so the demo always has something going on:
+ * a clinic session that has just ended (one patient still waiting), an online session running
+ * now (a serial queue), and an evening clinic session later. Near midnight the ones that do
+ * not fit are left out.
+ */
+const DEMO_NOW = Date.now();
+const DHAKA_OFFSET = 6 * HOUR;
+const todayKey = new Date(DEMO_NOW + DHAKA_OFFSET).toISOString().slice(0, 10);
+const todayWeekday = new Date(DEMO_NOW + DHAKA_OFFSET).getUTCDay();
+const todayStartMs = Date.parse(`${todayKey}T00:00:00+06:00`);
+const nowMinute = Math.floor((DEMO_NOW - todayStartMs) / MIN);
+const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const toMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+type DemoSession = { startMs: number; endMs: number };
+const LAST_MINUTE = 23 * 60 + 59;
+const onlineStart = Math.max(0, Math.floor((nowMinute - 30) / 60) * 60);
+const onlineEnd = Math.min(onlineStart + 180, LAST_MINUTE);
+const todayRules: DemoRule[] = [
+  ...(onlineStart >= 60
+    ? [{ weekday: todayWeekday, startTime: hhmm(Math.max(0, onlineStart - 180)), endTime: hhmm(onlineStart), type: 'IN_PERSON' as const, maxPatients: 25 }]
+    : []),
+  { weekday: todayWeekday, startTime: hhmm(onlineStart), endTime: hhmm(onlineEnd), type: 'ONLINE', maxPatients: 25 },
+  ...(onlineEnd + 240 <= LAST_MINUTE
+    ? [{ weekday: todayWeekday, startTime: hhmm(onlineEnd + 60), endTime: hhmm(onlineEnd + 240), type: 'IN_PERSON' as const, maxPatients: 30 }]
+    : []),
+];
+
+const sessionOf = (r: DemoRule, dayStartMs: number): DemoSession => ({
+  startMs: dayStartMs + toMinutes(r.startTime) * MIN,
+  endMs: dayStartMs + toMinutes(r.endTime) * MIN,
+});
+const todaySession = (type: DemoRule['type'], before: boolean) => {
+  const r = todayRules.find((x) => x.type === type && (type === 'ONLINE' || (toMinutes(x.startTime) < onlineStart) === before));
+  return r ? sessionOf(r, todayStartMs) : null;
+};
+/** the next session of this type in the usual week, from tomorrow on */
+const nextWeekSession = (type: DemoRule['type']): DemoSession => {
+  for (let d = 1; d <= 7; d++) {
+    const r = DEFAULT_WEEK.find((x) => x.type === type && x.weekday === (todayWeekday + d) % 7);
+    if (r) return sessionOf(r, todayStartMs + d * DAY);
+  }
+  throw new Error('demo week has no session');
+};
+
 let availability: Availability = {
   timezone: 'Asia/Dhaka',
-  // weekday 0 = Sunday. Clinic evenings Sat/Mon/Wed, online afternoons Sun/Tue/Thu.
-  rules: [
-    ...[6, 1, 3].map((weekday) => ({ weekday, startTime: '17:00', endTime: '21:00', type: 'IN_PERSON' as const, maxPatients: 30 })),
-    ...[0, 2, 4].map((weekday) => ({ weekday, startTime: '13:00', endTime: '15:00', type: 'ONLINE' as const, maxPatients: 25 })),
-  ].map((r, i) => ({ id: `av_${i}`, slotMinutes: 15, ...r })),
+  rules: [...DEFAULT_WEEK.filter((r) => r.weekday !== todayWeekday), ...todayRules].map((r, i) => ({ id: `av_${i}`, slotMinutes: 15, ...r })),
 };
 let timeOff: TimeOff[] = [];
 
@@ -403,30 +453,65 @@ function appt(patientId: string, startMs: number, status: ApptStatus, type: Appt
   };
 }
 
+/**
+ * A booking for a session, as the API makes it: it spans the whole session and its serial is
+ * its place in booking order, so each call books the next serial.
+ */
+let bookingSeq = 0;
+function serialBooking(patientId: string, s: DemoSession, status: ApptStatus, type: Appt['type'], reason: string, extra: Partial<Appt> = {}): Appt {
+  bookingSeq += 1;
+  return appt(patientId, s.startMs, status, type, reason, {
+    endsAt: iso(s.endMs),
+    createdAt: iso(s.startMs - 3 * DAY + bookingSeq * MIN),
+    confirmedAt: iso(s.startMs - 3 * DAY + bookingSeq * MIN),
+    ...extra,
+  });
+}
+
+const clinicEarlier = todaySession('IN_PERSON', true);
+const onlineNow = todaySession('ONLINE', false)!;
+const clinicLater = todaySession('IN_PERSON', false);
+const laterOnline = nextWeekSession('ONLINE');
+
+const pastSugar = appt('pt_1', now0 - 10 * DAY, 'COMPLETED', 'IN_PERSON', 'High sugar on home test');
+const pastBp = appt('pt_2', now0 - 2 * DAY, 'COMPLETED', 'IN_PERSON', 'Headache and high BP');
+
 const appointments: Appt[] = [
-  appt('pt_1', now0 - 20 * MIN, 'IN_PROGRESS', 'ONLINE', 'Fever and cough for 3 days'),
-  appt('pt_2', now0 + 10 * MIN, 'CHECKED_IN', 'IN_PERSON', 'Blood pressure follow-up'),
-  appt('pt_3', now0 + 2 * HOUR, 'REQUESTED', 'ONLINE', 'Itchy rash on both arms'),
-  appt('pt_4', now0 + 4 * HOUR, 'CONFIRMED', 'IN_PERSON', 'Breathlessness at night'),
-  appt('pt_3', now0 + DAY + 3 * HOUR, 'CONFIRMED', 'ONLINE', 'Follow-up for rash'),
-  appt('pt_1', now0 - 10 * DAY, 'COMPLETED', 'IN_PERSON', 'High sugar on home test'),
-  appt('pt_2', now0 - 2 * DAY, 'COMPLETED', 'IN_PERSON', 'Headache and high BP'),
+  // this morning's clinic: one seen, one still waiting (the session ran over)
+  ...(clinicEarlier
+    ? [
+        serialBooking('pt_3', clinicEarlier, 'COMPLETED', 'IN_PERSON', 'Itchy rash on both arms'),
+        serialBooking('pt_2', clinicEarlier, 'CHECKED_IN', 'IN_PERSON', 'Blood pressure follow-up', { checkedInAt: iso(now0 - 40 * MIN) }),
+      ]
+    : [appt('pt_2', now0 + 10 * MIN, 'CHECKED_IN', 'IN_PERSON', 'Blood pressure follow-up')]),
+  // the online session running now: serial 1 is being seen, 2 and 3 wait for the link
+  serialBooking('pt_1', onlineNow, 'IN_PROGRESS', 'ONLINE', 'Fever and cough for 3 days'),
+  serialBooking('pt_4', onlineNow, 'CONFIRMED', 'ONLINE', 'Cough not getting better'),
+  serialBooking('pt_2', onlineNow, 'CONFIRMED', 'ONLINE', 'Question about BP medicine'),
+  // this evening's clinic (or the next clinic day, late at night)
+  serialBooking('pt_4', clinicLater ?? nextWeekSession('IN_PERSON'), 'CONFIRMED', 'IN_PERSON', 'Breathlessness at night'),
+  // the next online day
+  serialBooking('pt_3', laterOnline, 'CONFIRMED', 'ONLINE', 'Follow-up for rash'),
+  serialBooking('pt_2', laterOnline, 'CANCELLED', 'ONLINE', 'Routine check', { cancellationReason: 'Patient travelling', cancelledAt: rec(1) }),
+  pastSugar,
+  pastBp,
   appt('pt_4', now0 - 30 * DAY, 'COMPLETED', 'ONLINE', 'Cough with wheeze'),
-  appt('pt_2', now0 + 2 * DAY, 'CANCELLED', 'ONLINE', 'Routine check', { cancellationReason: 'Patient travelling', cancelledAt: rec(1) }),
-  // more online patients today, so a queue forms behind the one being seen
-  appt('pt_4', now0 + 25 * MIN, 'CONFIRMED', 'ONLINE', 'Cough not getting better'),
-  appt('pt_2', now0 + 50 * MIN, 'CONFIRMED', 'ONLINE', 'Question about BP medicine'),
 ];
 
+// the consultation in progress began 20 minutes ago
+for (const a of appointments) {
+  if (a.status === 'IN_PROGRESS' && a.consultation) a.consultation.startedAt = iso(now0 - 20 * MIN);
+}
+
 // a little history so the past visits look real
-appointments[5].consultation!.notes.push({
+pastSugar.consultation!.notes.push({
   id: 'nt_1',
   note: 'Fasting sugar 9.8 at home for a week. No symptoms of low sugar. Start metformin 500 mg twice daily. Diet advice given. Review in 3 months, HbA1c before.',
   authorId: DEMO_DOCTOR_ID,
   createdAt: rec(10),
 });
-appointments[5].consultation!.followUpPlans.push({ id: 'fu_1', instructions: 'HbA1c test, then review in 3 months', dueAt: iso(now0 + 80 * DAY) });
-appointments[6].consultation!.notes.push({
+pastSugar.consultation!.followUpPlans.push({ id: 'fu_1', instructions: 'HbA1c test, then review in 3 months', dueAt: iso(now0 + 80 * DAY) });
+pastBp.consultation!.notes.push({
   id: 'nt_2',
   note: 'BP 160/100, headache for 2 days, no chest pain or weakness. Start amlodipine 5 mg. Home BP log daily. Return in 1 week.',
   authorId: DEMO_DOCTOR_ID,
@@ -458,12 +543,21 @@ function videoDenial(a: Appt): VideoState['blockedBy'] {
   return null;
 }
 
-/** the doctor's online visits that day, in booking order (cancelled left out) */
+/** the doctor's online visits in the same session, in booking order (cancelled left out) */
 function dayQueue(a: Appt) {
-  const day = dhakaDay(new Date(a.startsAt).getTime());
   return mine()
-    .filter((x) => x.type === 'ONLINE' && x.status !== 'CANCELLED' && dhakaDay(new Date(x.startsAt).getTime()) === day)
-    .sort((x, y) => x.startsAt.localeCompare(y.startsAt) || x.createdAt.localeCompare(y.createdAt));
+    .filter((x) => x.type === 'ONLINE' && x.status !== 'CANCELLED' && x.startsAt === a.startsAt)
+    .sort(bookingOrder);
+}
+
+/** booking order within a session, as the API numbers serials */
+const bookingOrder = (x: Appt, y: Appt) => x.startsAt.localeCompare(y.startsAt) || x.createdAt.localeCompare(y.createdAt) || x.id.localeCompare(y.id);
+
+/** a booking's serial: its place among the session's bookings that are not cancelled */
+function serialOf(a: Appt): number | null {
+  if (a.status === 'CANCELLED') return null;
+  const same = mine().filter((x) => x.status !== 'CANCELLED' && x.startsAt === a.startsAt).sort(bookingOrder);
+  return same.findIndex((x) => x.id === a.id) + 1;
 }
 
 function queueOf(a: Appt) {
@@ -576,6 +670,7 @@ function view(a: Appt): DoctorAppointment {
       ? { ...a.consultation, prescriptions: prescriptions.filter((r) => r.appointmentId === a.id).map((r) => ({ id: r.id, status: r.status, issuedAt: r.issuedAt })) }
       : null,
     allowedActions: allowed(a),
+    serial: serialOf(a),
     video: a.type === 'ONLINE' ? { ready: !!videos.get(a.id)?.joinUrl } : null,
   });
 }
@@ -605,10 +700,12 @@ export async function listAppointments(query: { date?: string; scope?: 'upcoming
   const active = ['REQUESTED', 'CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS'];
   let rows = mine();
   if (query.date) rows = rows.filter((a) => dhakaDay(new Date(a.startsAt).getTime()) === query.date);
-  else if (query.scope === 'upcoming') rows = rows.filter((a) => active.includes(a.status) && new Date(a.endsAt).getTime() > now - HOUR);
-  else if (query.scope === 'past') rows = rows.filter((a) => !active.includes(a.status) || new Date(a.endsAt).getTime() <= now - HOUR);
+  // a patient who is waiting or being seen stays current even if their session has run over
+  const current = (a: Appt) => a.status === 'CHECKED_IN' || a.status === 'IN_PROGRESS' || new Date(a.endsAt).getTime() > now - HOUR;
+  if (query.scope === 'upcoming') rows = rows.filter((a) => active.includes(a.status) && current(a));
+  else if (query.scope === 'past') rows = rows.filter((a) => !active.includes(a.status) || !current(a));
   const asc = Boolean(query.date) || query.scope === 'upcoming';
-  const sorted = [...rows].sort((x, y) => (asc ? 1 : -1) * x.startsAt.localeCompare(y.startsAt));
+  const sorted = [...rows].sort((x, y) => (asc ? 1 : -1) * bookingOrder(x, y));
   return page(sorted.map(view));
 }
 
@@ -664,7 +761,7 @@ export async function addNote(id: string, note: string): Promise<DoctorAppointme
 
 const intakes = new Map<string, DoctorIntake>();
 {
-  const a = appointments[0];
+  const a = appointments.find((x) => x.status === 'IN_PROGRESS')!;
   const p = patientById(a.patientId)!;
   intakes.set(a.id, {
     id: 'in_1',
@@ -725,7 +822,7 @@ const prescriptions: Rx[] = [
     cancelledAt: null,
     cancellationReason: null,
     createdAt: rec(10),
-    appointmentId: appointments[5].id,
+    appointmentId: pastSugar.id,
     items: [{ id: 'ri_1', medicineName: 'Metformin', strength: '500 mg', dosage: '1 tablet', route: 'oral', frequency: '1+0+1', duration: '3 months', instructions: 'After meals' }],
   },
   {
@@ -738,7 +835,7 @@ const prescriptions: Rx[] = [
     cancelledAt: null,
     cancellationReason: null,
     createdAt: rec(2),
-    appointmentId: appointments[6].id,
+    appointmentId: pastBp.id,
     items: [{ id: 'ri_2', medicineName: 'Amlodipine', strength: '5 mg', dosage: '1 tablet', route: 'oral', frequency: '1+0+0', duration: 'continue', instructions: null }],
   },
 ];
