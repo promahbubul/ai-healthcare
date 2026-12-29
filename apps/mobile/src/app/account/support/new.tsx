@@ -10,6 +10,7 @@ import { SubScreen } from '@/components/sub-screen';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { api } from '@/lib/api/endpoints';
 import type { TicketCategory } from '@/lib/api/types';
+import { useAppConfig } from '@/lib/app-config';
 import { formatDate, useAppointments } from '@/lib/appointments-store';
 import { getDoctor } from '@/lib/doctors-store';
 import {
@@ -27,6 +28,7 @@ const isCategory = (v: unknown): v is TicketCategory => TICKET_CATEGORIES.some((
 
 /** New support request. Optional params: category, appointmentId (e.g. opened from an appointment). */
 export default function NewRequestScreen() {
+  const { emergencyHotline } = useAppConfig();
   const { colors } = useAppTheme();
   const params = useLocalSearchParams<{ category?: string; appointmentId?: string }>();
   const { appointments } = useAppointments();
@@ -74,8 +76,8 @@ export default function NewRequestScreen() {
         <Icon name="alert-octagon" size={20} color={colors.onCritical} />
         <Text variant="bodySmall" style={[styles.flex, { color: colors.onCritical }]}>
           For a medical emergency don’t write here. Call{' '}
-          <Text variant="bodySmall" style={styles.link} onPress={() => Linking.openURL('tel:999')}>
-            999
+          <Text variant="bodySmall" style={styles.link} onPress={() => Linking.openURL(`tel:${emergencyHotline}`)}>
+            {emergencyHotline}
           </Text>
           . Health questions are for your doctor.
         </Text>

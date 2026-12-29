@@ -6,6 +6,7 @@ import { clearTokens, refreshSession, saveTokens, storedRefreshToken } from '@/l
 import { demoReadings, newReadingId, readingsOf, type NewReading, type Reading, type SugarContext } from '@/lib/health';
 import { TERMS_VERSION } from '@/lib/legal';
 import { patient, todaysMedications, type Medication } from '@/lib/mock-data';
+import { settingsStore } from '@/lib/settings-store';
 
 /**
  * Who is signed in. With EXPO_PUBLIC_API_URL set it uses the backend (`/auth`,
@@ -259,6 +260,9 @@ async function loadAccount(): Promise<string | null> {
     return 'This account is for the admin dashboard. Please sign in there.';
   }
   const patientProfile = !isDoctor && !me.mustChangePassword && !me.mustAcceptTerms ? await accountApi.patient() : null;
+  // the app speaks the language saved on the server (set on another phone, or at sign-up)
+  const serverLanguage = me.patientProfile?.preferredLanguage;
+  if (serverLanguage) settingsStore.set({ language: serverLanguage === 'BN' ? 'bn' : 'en' });
   state = {
     ...state,
     loggedIn: true,

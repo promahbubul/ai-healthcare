@@ -6,6 +6,7 @@ import { Button, Divider, List, Text } from 'react-native-paper';
 import { Icon } from '@/components/icon';
 import { Group, SubScreen } from '@/components/sub-screen';
 import { useAppTheme } from '@/hooks/use-app-theme';
+import { useAppConfig } from '@/lib/app-config';
 import { radius, spacing } from '@/theme';
 
 const faqs = [
@@ -19,6 +20,8 @@ const faqs = [
 export default function HelpScreen() {
   const { colors } = useAppTheme();
   const [snack, setSnack] = useState<string | null>(null);
+  const { support, emergencyHotline } = useAppConfig();
+  const open = (url: string) => Linking.openURL(url).catch(() => setSnack('Could not open this on your phone'));
 
   return (
     <SubScreen snackbar={snack} onDismissSnackbar={() => setSnack(null)}>
@@ -33,8 +36,8 @@ export default function HelpScreen() {
           </Text>
         </View>
         <Button mode="contained" buttonColor={colors.critical}
-          textColor="#ffffff" icon="phone" compact onPress={() => Linking.openURL('tel:999')}>
-          999
+          textColor="#ffffff" icon="phone" compact onPress={() => open(`tel:${emergencyHotline}`)}>
+          {emergencyHotline}
         </Button>
       </View>
 
@@ -74,13 +77,28 @@ export default function HelpScreen() {
           right={(p) => <List.Icon {...p} icon="chevron-right" />}
           onPress={() => router.push('/account/support/new?category=TECHNICAL' as Href)}
         />
-        <Divider />
-        <List.Item
-          title="Call helpline"
-          description="16xxx (placeholder)"
-          left={(p) => <List.Icon {...p} icon="phone-outline" color={colors.primary} />}
-          onPress={() => setSnack('Helpline number not set yet')}
-        />
+        {support.phone ? (
+          <>
+            <Divider />
+            <List.Item
+              title="Call helpline"
+              description={support.phone}
+              left={(p) => <List.Icon {...p} icon="phone-outline" color={colors.primary} />}
+              onPress={() => open(`tel:${support.phone!.replace(/[^\d+]/g, '')}`)}
+            />
+          </>
+        ) : null}
+        {support.email ? (
+          <>
+            <Divider />
+            <List.Item
+              title="Email us"
+              description={support.email}
+              left={(p) => <List.Icon {...p} icon="email-outline" color={colors.primary} />}
+              onPress={() => open(`mailto:${support.email}`)}
+            />
+          </>
+        ) : null}
       </Group>
 
       <Text variant="bodySmall" style={[styles.version, { color: colors.onSurfaceVariant }]}>
