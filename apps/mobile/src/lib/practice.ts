@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 import type { IconName } from '@/components/icon';
 import type { Tone } from '@/components/status-pill';
@@ -43,21 +43,29 @@ export const isActiveStatus = (s: ApptStatus) => s === 'REQUESTED' || s === 'CON
 /** The doctor's own profile, reloaded whenever the screen comes into view. */
 export function useMyPractice() {
   const req = useRequest(practiceApi.me);
-  useFocusEffect(
-    useCallback(() => {
-      void req.run();
-    }, [req.run]),
-  );
+  useOnFocus(req.run);
   return req;
 }
 
-/** Run a request on every focus (lists that change on other screens). */
+/**
+ * Run a request on every focus (lists that change on other screens), and once on mount.
+ * The first screen shown right after login does not always get a focus event, which
+ * left the doctor's Today screen empty until they switched tabs.
+ */
 export function useOnFocus(run: () => unknown) {
+  const ran = useRef(false);
   useFocusEffect(
     useCallback(() => {
+      ran.current = true;
       void run();
     }, [run]),
   );
+  useEffect(() => {
+    // the focus effect above runs first when it fires at all
+    if (!ran.current) void run();
+    // only on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 }
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
