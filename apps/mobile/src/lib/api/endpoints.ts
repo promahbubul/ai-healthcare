@@ -51,7 +51,7 @@ export const api = {
   medicineGuide: (genericId: string, lang: 'bn' | 'en'): Promise<MedicineGuideResponse> =>
     USE_MOCK_API ? mock.medicineGuide(genericId, lang) : live.medicineGuide(genericId, lang),
 
-  // 4.11
+  // 4.11: demo only. With the real API the intake screen uses serverIntake (./ai-adapters): the server's form starts from the visit reason.
   intakeQuestions: (appointmentId: string): Promise<IntakeQuestionsResponse> =>
     USE_MOCK_API ? mock.getIntakeQuestions(appointmentId) : apiRequest('GET', `/appointments/${enc(appointmentId)}/intake/questions`),
   intake: (appointmentId: string): Promise<IntakeForm> =>
@@ -65,7 +65,7 @@ export const api = {
   afterVisitSummary: (appointmentId: string, lang: 'bn' | 'en'): Promise<AfterVisitSummary> =>
     USE_MOCK_API
       ? mock.getAfterVisitSummary(appointmentId, lang)
-      : apiRequest('GET', `/appointments/${enc(appointmentId)}/after-visit-summary?lang=${lang}`),
+      : live.afterVisitSummary(appointmentId),
 
   // 4.13
   matchDoctors: (body: MatchRequest): Promise<MatchResponse> =>
@@ -73,9 +73,9 @@ export const api = {
 
   // 4.15
   myReview: (appointmentId: string): Promise<MyReview> =>
-    USE_MOCK_API ? mock.getMyReview(appointmentId) : apiRequest('GET', `/appointments/${enc(appointmentId)}/review`),
+    USE_MOCK_API ? mock.getMyReview(appointmentId) : live.myReview(appointmentId),
   createReview: (body: CreateReviewRequest): Promise<CreateReviewResponse> =>
-    USE_MOCK_API ? mock.createReview(body) : apiRequest('POST', '/reviews', body),
+    USE_MOCK_API ? mock.createReview(body) : live.createReview(body),
 
   // Support tickets: same paths and shapes as the backend
   myTickets: (): Promise<Paginated<SupportTicket>> =>

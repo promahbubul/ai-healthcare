@@ -1,7 +1,10 @@
 import type { ApiDoctor } from '@/lib/doctors-store';
 
-import { apiRequest } from './client';
+import { ApiError, apiRequest } from './client';
 import type {
+  AfterVisitSummary,
+  CreateReviewRequest,
+  CreateReviewResponse,
   DrugCheckRequest,
   DrugCheckResponse,
   DrugFinding,
@@ -13,6 +16,7 @@ import type {
   MatchResponse,
   MedicineGuide,
   MedicineGuideResponse,
+  MyReview,
   Specialty,
   TriageRequest,
   TriageResponse,
@@ -283,3 +287,99 @@ export async function matchDoctors(req: MatchRequest): Promise<MatchResponse> {
     });
   return { specialty, results, emergency: null };
 }
+
+/* ---- after-visit summary (doctor-reviewed, published) ---- */
+
+type ApiVisitSummary = {
+  id: string;
+  appointmentId: string;
+  language: 'BN' | 'EN';
+  doctor: { fullName: string };
+  overview: string;
+  diagnosis: string;
+  advice: string[];
+  followUp: string;
+  warningSigns: string[];
+  medicines: {
+    name: string;
+    strength: string | null;
+    dose: { text: string; asWritten: { duration: string | null; instructions: string | null } };
+  }[];
+  publishedAt: string | null;
+  disclaimer: string;
+};
+
+export async function afterVisitSummary(appointmentId: string): Promise<AfterVisitSummary> {
+  const s = await apiRequest<ApiVisitSummary>('GET', `/appointments/${enc(appointmentId)}/visit-summary`);
+  return {
+    id: s.id,
+    appointmentId: s.appointmentId,
+    language: s.language === 'BN' ? 'bn' : 'en',
+    status: 'RELEASED',
+    content: {
+      overview: [s.overview, s.diagnosis ? `Diagnosis: ${s.diagnosis}` : ''].filter(Boolean).join('\n\n'),
+      medicines: s.medicines.map((m) => ({
+        name: [m.name, m.strength].filter(Boolean).join(' '),
+        howToTake: m.dose.text,
+        duration: m.dose.asWritten.duration ?? '',
+        notes: m.dose.asWritten.instructions ?? '',
+      })),
+      testsToDo: [],
+      followUp: s.followUp,
+      warningSigns: s.warningSigns,
+      otherAdvice: s.advice,
+    },
+    releasedAt: s.publishedAt ?? '',
+    label: {
+      en: `Written with AI help and checked by ${s.doctor.fullName}`,
+      bn: `AI-এর সাহায্যে লেখা, ${s.doctor.fullName} যাচাই করেছেন`,
+    },
+    disclaimer: both(s.disclaimer),
+  };
+}
+
+/* ---- reviews ---- */
+
+type ApiReview = { id: string; appointmentId: string; rating: number; comment: string | null; status: string; createdAt: string };
+const REVIEW_STATUS: Record<string, MyReview['status']> = { PUBLISHED: 'PUBLISHED', PENDING_MODERATION: 'PENDING' };
+const toReview = (r: ApiReview): MyReview => ({ ...r, status: REVIEW_STATUS[r.status] ?? 'HIDDEN' });
+
+export const myReview = async (appointmentId: string) =>
+  toReview(await apiRequest<ApiReview>('GET', `/appointments/${enc(appointmentId)}/review`));
+
+export async function createReview(req: CreateReviewRequest): Promise<CreateReviewResponse> {
+  const r = await apiRequest<ApiReview & { message: string }>('POST', `/appointments/${enc(req.appointmentId)}/review`, {
+    rating: req.rating,
+    ...(req.comment ? { comment: req.comment } : {}),
+  });
+  return { review: toReview(r), message: both(r.message) };
+}
+
+/* ---- pre-visit form (real API only: reason first, then a few questions) ---- */
+
+export type ServerIntakeQuestion = { id: string; text: string; kind: 'TEXT' | 'YES_NO' | 'SCALE_1_10' };
+export type ServerIntake = {
+  id: string;
+  status: 'QUESTIONS_READY' | 'SUBMITTED';
+  chiefComplaint: string;
+  details: string | null;
+  questions: ServerIntakeQuestion[];
+  answers: { questionId: string; question: string; answer: string }[];
+  submittedAt: string | null;
+  emergency?: { callNumber: string; message: string };
+};
+
+export const serverIntake = {
+  /** null when not started yet */
+  get: (appointmentId: string) =>
+    apiRequest<ServerIntake>('GET', `/appointments/${enc(appointmentId)}/intake`).catch((err: unknown) => {
+      if (err instanceof ApiError && err.status === 404) return null;
+      throw err;
+    }),
+  start: (appointmentId: string, chiefComplaint: string, details?: string) =>
+    apiRequest<ServerIntake>('POST', `/appointments/${enc(appointmentId)}/intake`, { chiefComplaint, ...(details ? { details } : {}) }),
+  submit: (appointmentId: string, answers: { questionId: string; answer: string }[]) =>
+    apiRequest<ServerIntake>('POST', `/appointments/${enc(appointmentId)}/intake/answers`, { answers }),
+};
+
+export const intakeEmergency = (e: { callNumber: string; message: string }): EmergencyGuidance => emergencyOf(e.message, e.callNumber);
