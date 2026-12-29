@@ -120,7 +120,9 @@ export default function BookScreen() {
       setError(result);
       return;
     }
-    router.replace({ pathname: '/doctor/confirmed', params: { appointmentId: result.id } });
+    // online visits are paid now; the serial comes with the payment
+    if (result.status === 'pending_payment') router.replace({ pathname: '/appointment/pay', params: { id: result.id } });
+    else router.replace({ pathname: '/doctor/confirmed', params: { appointmentId: result.id } });
   };
 
   return (
@@ -136,7 +138,7 @@ export default function BookScreen() {
                 {formatDate(session.startsAt)} · from {formatTime(session.startsAt)}
               </Text>
               <Text variant="labelLarge" style={[styles.bold, { color: colors.onPrimaryContainer }]}>
-                Serial {session.nextSerial}
+                {video && !original ? `Next serial ${session.nextSerial}` : `Serial ${session.nextSerial}`}
               </Text>
             </View>
           ) : null}
@@ -150,7 +152,7 @@ export default function BookScreen() {
               </Text>
             </View>
             <Button mode="contained" icon="check" onPress={confirm} disabled={!bookable} style={styles.flex}>
-              {original ? 'Move my serial' : 'Take serial'}
+              {original ? 'Move my serial' : video ? 'Continue to pay' : 'Take serial'}
             </Button>
           </View>
         </View>
@@ -329,8 +331,8 @@ export default function BookScreen() {
           <PolicyRow icon="clock-outline" text="No time to pick. Be ready from the start of the session; the doctor sees patients one by one in serial order." />
           <PolicyRow icon="account-group-outline" text="Each session takes a set number of patients. When it is full, choose another date or session." />
           <PolicyRow icon="video-outline" text="Online: on the day the app shows which serial is being seen; your Join button turns on when the doctor calls you." />
-          <PolicyRow icon="cash" text="Pay at the clinic or after the video call. Online payment is coming soon." />
-          <PolicyRow icon="calendar-refresh" text="Free change of date or cancel up to 2 hours before the session starts." />
+          <PolicyRow icon="cash" text="Online: pay in the app when you book (bKash, Nagad, Rocket or card); your serial is given once paid. Clinic: pay at the clinic." />
+          <PolicyRow icon="calendar-refresh" text="Free change of date or cancel up to 2 hours before the session starts. A paid online visit is refunded in full." />
         </View>
       </Group>
     </SubScreen>

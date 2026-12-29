@@ -20,6 +20,7 @@ import type {
   MedicineSearchResponse,
   MyReview,
   Paginated,
+  PaymentStart,
   Specialty,
   SupportTicket,
   SupportTicketDetail,
@@ -93,4 +94,9 @@ export const api = {
     USE_MOCK_API ? mock.joinVideo(appointmentId) : apiRequest('POST', `/appointments/${enc(appointmentId)}/video/join`),
   setVideoEmail: (appointmentId: string, email: string): Promise<VideoState> =>
     USE_MOCK_API ? mock.setVideoEmail(appointmentId, email) : apiRequest('PUT', `/appointments/${enc(appointmentId)}/video/email`, { email }),
+
+  // online visit payments
+  /** a fresh SSLCommerz page for an unpaid online booking (demo: no page, the app shows its own demo sheet) */
+  startPayment: (appointmentId: string): Promise<PaymentStart> =>
+    USE_MOCK_API ? mock.startPayment(appointmentId) : apiRequest('POST', `/appointments/${enc(appointmentId)}/payment`),
 };

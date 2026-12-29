@@ -301,3 +301,24 @@ export type VideoQueue = {
 
 /** POST /appointments/:id/video/join */
 export type VideoJoin = { joinUrl: string; email: string };
+
+// ---- online visit payments (SSLCommerz) ----
+
+export type ApiPaymentStatus = 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED' | 'CANCELLED';
+
+/** the appointment's `payment`, as the patient sees it */
+export type AppointmentPaymentView = {
+  status: ApiPaymentStatus;
+  amount: string;
+  currency: string;
+  method: string | null;
+  paidAt: string | null;
+  /** while unpaid: the SSLCommerz page to pay on */
+  payUrl: string | null;
+  /** while unpaid: the place is kept until then */
+  payBy: string | null;
+  refund: { amount: string; reason: string | null; requestedAt: string; refundedAt: string | null } | null;
+};
+
+/** what POST /appointments/:id/payment returns (the appointment, trimmed to what the pay screen needs) */
+export type PaymentStart = { id: string; status: string; payment: AppointmentPaymentView | null };

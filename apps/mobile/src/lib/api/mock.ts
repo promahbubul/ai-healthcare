@@ -48,6 +48,7 @@ import type {
   VideoJoin,
   VideoState,
   VideoQueue,
+  PaymentStart,
 } from './types';
 
 const wait = (ms = 700) => new Promise((r) => setTimeout(r, ms));
@@ -641,7 +642,7 @@ function videoView(id: string): VideoState {
   // the doctor has sent this patient the link: it is their turn
   const ready = !!queue && queue.nowServing === queue.serial;
   const blockedBy: VideoState['blockedBy'] =
-    a.type !== 'video' ? 'NOT_ONLINE' : over ? 'VISIT_ENDED' : a.status === 'requested' ? 'NOT_CONFIRMED' : ready ? null : 'CALL_NOT_OPEN';
+    a.type !== 'video' ? 'NOT_ONLINE' : over ? 'VISIT_ENDED' : a.status === 'requested' || a.status === 'pending_payment' ? 'NOT_CONFIRMED' : ready ? null : 'CALL_NOT_OPEN';
   return {
     appointmentId: a.id,
     online: a.type === 'video',
@@ -680,6 +681,22 @@ export async function setVideoEmail(appointmentId: string, email: string): Promi
   if (a.status === 'cancelled' || a.status === 'completed') throw new ApiError(409, 'VISIT_ENDED', 'This visit is over');
   appointmentsStore.setVideoEmail(a.id, email.trim().toLowerCase());
   return videoView(a.id);
+}
+
+/** demo: no gateway page; the pay screen shows its own demo sheet and calls appointmentsStore.pay */
+export async function startPayment(appointmentId: string): Promise<PaymentStart> {
+  await wait(300);
+  const a = appointmentsStore.get().appointments.find((x) => x.id === appointmentId);
+  if (!a) throw new ApiError(404, 'NOT_FOUND', 'Appointment not found');
+  if (a.status !== 'pending_payment') {
+    throw new ApiError(409, 'NOT_AWAITING_PAYMENT', a.status === 'cancelled' ? 'This booking was released. Please book again' : 'This visit is already paid');
+  }
+  const p = a.payment!;
+  return {
+    id: a.id,
+    status: 'PENDING_PAYMENT',
+    payment: { status: 'PENDING', amount: p.amount.toFixed(2), currency: 'BDT', method: null, paidAt: null, payUrl: null, payBy: p.payBy ?? null, refund: null },
+  };
 }
 
 /** a stable, Meet-shaped link per appointment (not a real meeting) */

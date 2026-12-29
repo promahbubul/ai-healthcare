@@ -12,11 +12,13 @@ import { VideoEmailDialog } from '@/components/video/video-email';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import {
   appointmentsStore,
+  awaitingPayment,
   canChange,
   CHANGE_CUTOFF_HOURS,
   dhakaDay,
   formatDate,
   formatTime,
+  paymentLine,
   relativeDay,
   visitEndsAt,
   whenLabel,
@@ -85,11 +87,20 @@ export default function AppointmentDetailsScreen() {
       ? `Waiting · your serial ${videoState.queue.serial}`
       : `Join opens on ${relativeDay(appointment.startsAt) === 'Today' ? 'your turn' : relativeDay(appointment.startsAt)}`;
   const status = statusView[phase];
+  const unpaid = phase === 'unpaid';
+  const paid = appointment.payment?.status === 'paid';
+  const minutesToPay = appointment.payment?.payBy ? Math.max(1, Math.ceil((new Date(appointment.payment.payBy).getTime() - now) / 60_000)) : 0;
+  const pay = () => router.push({ pathname: '/appointment/pay', params: { id: appointment.id } });
 
   const doCancel = () => {
     const err = appointmentsStore.cancel(appointment.id, cancelReason);
     setCancelOpen(false);
-    setSnack(err ?? 'Appointment cancelled. The slot is free for others now.');
+    setSnack(
+      err ??
+        (paid
+          ? `Appointment cancelled. ৳${appointment.payment!.amount} is being refunded${appointment.payment!.method ? ` to your ${appointment.payment!.method}` : ''}.`
+          : 'Appointment cancelled. The place is free for others now.'),
+    );
   };
 
   const saveEmail = async (email: string) => {
@@ -126,6 +137,10 @@ export default function AppointmentDetailsScreen() {
             onPress={() => router.push({ pathname: '/doctor/book', params: { id: doctor.id } })}>
             Book again
           </Button>
+        ) : unpaid ? (
+          <Button mode="contained" icon="lock-outline" onPress={pay}>
+            Pay ৳{appointment.payment!.amount} to get your serial
+          </Button>
         ) : video ? (
           <Button
             mode="contained"
@@ -148,7 +163,9 @@ export default function AppointmentDetailsScreen() {
           {relativeDay(appointment.startsAt)}, {serial ? `serial ${serial}` : formatTime(appointment.startsAt)}
         </Text>
         <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
-          {phase === 'upcoming'
+          {unpaid
+            ? `Pay within ${minutesToPay} min to keep your place. Your serial is given once paid; unpaid places are released.`
+            : phase === 'upcoming'
             ? `${serial ? 'The session starts' : 'Starts'} in ${countdown(start - now)}`
             : phase === 'soon'
               ? `${serial ? 'The session starts' : 'Starts'} in ${countdown(start - now)}. Get ready.`
@@ -193,10 +210,14 @@ export default function AppointmentDetailsScreen() {
 
       <Group label="Details">
         <Row icon="calendar-blank-outline" title="Date" value={formatDate(appointment.startsAt)} />
-        {serial ? (
+        {serial || appointment.endsAt ? (
           <>
             <Row icon="clock-outline" title={video ? 'Online hours' : 'Clinic hours'} value={`${formatTime(appointment.startsAt)} – ${formatTime(new Date(visitEndsAt(appointment)).toISOString())} (Bangladesh time)`} />
-            <Row icon="ticket-confirmation-outline" title="Serial" value={`${serial} · the doctor sees patients in serial order`} />
+            <Row
+              icon="ticket-confirmation-outline"
+              title="Serial"
+              value={serial ? `${serial} · the doctor sees patients in serial order` : unpaid ? 'Given once you pay, in payment order' : 'None'}
+            />
           </>
         ) : (
           <Row icon="clock-outline" title="Time" value={`${formatTime(appointment.startsAt)} – ${formatTime(new Date(start + VISIT_MIN * 60_000).toISOString())} (Bangladesh time)`} />
@@ -207,7 +228,7 @@ export default function AppointmentDetailsScreen() {
           value={video ? 'Video consultation' : `In-person · ${doctor.hospital}`}
         />
         <Row icon="account-outline" title="Patient" value={appointment.patientName} />
-        <Row icon="cash" title="Fee" value={`৳${appointment.fee} · pay ${video ? 'after the call' : 'at the clinic'}`} />
+        <Row icon="cash" title={appointment.payment ? 'Payment' : 'Fee'} value={paymentLine(appointment)} />
         <Row icon="pound" title="Booking ID" value={appointment.id.toUpperCase()} />
       </Group>
 
@@ -304,7 +325,11 @@ export default function AppointmentDetailsScreen() {
         </Group>
       ) : null}
 
-      {phase !== 'cancelled' && phase !== 'completed' ? (
+      {unpaid ? (
+        <Button mode="outlined" icon="close-circle-outline" textColor={colors.error} style={{ borderColor: colors.error }} onPress={() => setCancelOpen(true)}>
+          Cancel booking
+        </Button>
+      ) : phase !== 'cancelled' && phase !== 'completed' ? (
         <View style={styles.manage}>
           <View style={styles.manageRow}>
             <Button
@@ -352,7 +377,10 @@ export default function AppointmentDetailsScreen() {
           <Dialog.Title style={styles.center}>Cancel this appointment?</Dialog.Title>
           <Dialog.Content style={styles.dialogBody}>
             <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
-              {doctor.name}, {formatDate(appointment.startsAt)}, {whenLabel(appointment)}. No fee is charged.
+              {doctor.name}, {formatDate(appointment.startsAt)}, {whenLabel(appointment)}.{' '}
+              {paid
+                ? `The ৳${appointment.payment!.amount} you paid is refunded in full${appointment.payment!.method ? ` to your ${appointment.payment!.method}` : ''}.`
+                : 'Nothing is charged.'}
             </Text>
             <Text variant="labelLarge">Why are you cancelling?</Text>
             <RadioButton.Group value={cancelReason} onValueChange={setCancelReason}>
@@ -395,10 +423,11 @@ export default function AppointmentDetailsScreen() {
   );
 }
 
-type Phase = 'upcoming' | 'soon' | 'now' | 'completed' | 'cancelled';
+type Phase = 'unpaid' | 'upcoming' | 'soon' | 'now' | 'completed' | 'cancelled';
 
 function phaseOf(a: Appointment, now: number): Phase {
   if (a.status === 'cancelled') return 'cancelled';
+  if (a.status === 'pending_payment') return awaitingPayment(a, now) ? 'unpaid' : 'cancelled';
   const start = new Date(a.startsAt).getTime();
   if (a.status === 'completed' || now >= visitEndsAt(a)) return 'completed';
   if (now >= start) return 'now';
@@ -407,6 +436,7 @@ function phaseOf(a: Appointment, now: number): Phase {
 }
 
 const statusView: Record<Phase, { tone: Tone; label: string; icon: IconName }> = {
+  unpaid: { tone: 'warning', label: 'Waiting for payment', icon: 'timer-sand' },
   upcoming: { tone: 'good', label: 'Confirmed', icon: 'check-circle' },
   soon: { tone: 'warning', label: 'Starting soon', icon: 'clock-alert-outline' },
   now: { tone: 'good', label: 'In progress', icon: 'record-circle-outline' },

@@ -17,7 +17,29 @@ export const TIME_ZONE = 'Asia/Dhaka';
 export const BOOKING_DAYS = 7;
 
 export type ConsultationType = 'video' | 'in_person';
-export type AppointmentStatus = 'requested' | 'confirmed' | 'cancelled' | 'completed';
+/** pending_payment: an online visit booked but not paid yet; it holds a place but has no serial until paid */
+export type AppointmentStatus = 'pending_payment' | 'requested' | 'confirmed' | 'cancelled' | 'completed';
+
+/**
+ * Online visits are paid when booked, through SSLCommerz (API: the appointment's `payment`).
+ * refund_pending → refunded after a paid booking is cancelled in time, the doctor cancels or does not see the patient.
+ */
+export type PaymentState = 'pending' | 'paid' | 'expired' | 'refund_pending' | 'refunded';
+
+export type AppointmentPayment = {
+  status: PaymentState;
+  amount: number;
+  /** pending: pay before this, or the booking is released */
+  payBy?: string;
+  paidAt?: string;
+  /** e.g. "bKash", "Nagad", "Visa card" */
+  method?: string;
+  refundAmount?: number;
+  refundedAt?: string;
+};
+
+/** minutes to pay for an online visit before the place is released (backend PAYMENT_TIMEOUT_MINUTES) */
+export const PAYMENT_MINUTES = 15;
 
 export type Appointment = {
   id: string;
@@ -43,6 +65,8 @@ export type Appointment = {
   rescheduledFrom?: string;
   /** video visits: the Google account invited to the Meet (only this one can join) */
   videoEmail?: string;
+  /** online visits: paid in the app when booked. Clinic visits are paid at the clinic and have none. */
+  payment?: AppointmentPayment;
 };
 
 /** a doctor's weekly session (Bangladesh time); weekday 0 = Sunday … 6 = Saturday */
@@ -225,6 +249,7 @@ function seedAppointment(): Appointment {
     status: 'confirmed',
     createdAt: now.toISOString(),
     videoEmail: 'rakib.ahmed@gmail.com',
+    payment: { status: 'paid', amount: feeFor(doctor, 'video'), paidAt: now.toISOString(), method: 'bKash' },
   };
 }
 
@@ -267,6 +292,35 @@ export function canChange(a: Appointment, now = Date.now()) {
   return a.status === 'confirmed' && new Date(a.startsAt).getTime() - now > CHANGE_CUTOFF_HOURS * 3_600_000;
 }
 
+/** an unpaid online booking the patient can still pay for */
+export const awaitingPayment = (a: Appointment, now = Date.now()) =>
+  a.status === 'pending_payment' && !!a.payment?.payBy && new Date(a.payment.payBy).getTime() > now;
+
+/** an unpaid booking whose time to pay is over: released, nothing was charged */
+function releaseExpired(now = Date.now()) {
+  const expired = appointments.filter((a) => a.status === 'pending_payment' && !awaitingPayment(a, now));
+  if (!expired.length) return;
+  const at = new Date(now).toISOString();
+  appointments = appointments.map((a) =>
+    expired.includes(a)
+      ? { ...a, status: 'cancelled', cancelledAt: at, cancelReason: 'Not paid in time', payment: a.payment && { ...a.payment, status: 'expired' } }
+      : a,
+  );
+  emit();
+}
+// the server releases unpaid bookings on its own; the demo checks every 30 s
+setInterval(() => releaseExpired(), 30_000);
+
+/** demo: the gateway sends the refund back a few seconds after it is asked */
+const DEMO_REFUND_MS = 5_000;
+function refundLater(id: string) {
+  setTimeout(() => {
+    replace(id, (a) =>
+      a.payment?.status === 'refund_pending' ? { ...a, payment: { ...a.payment, status: 'refunded', refundedAt: new Date().toISOString() } } : a,
+    );
+  }, DEMO_REFUND_MS);
+}
+
 /** when the visit is over for listing purposes: the end of its session, or 30 min after an old-style start */
 export const visitEndsAt = (a: Appointment) => (a.endsAt ? new Date(a.endsAt).getTime() : new Date(a.startsAt).getTime() + 30 * 60_000);
 
@@ -300,21 +354,27 @@ export const appointmentsStore = {
     const s = session!;
     if (s.type === 'video' && !input.videoEmail) return 'Add the Google account email for the video call.';
     const doctor = doctors.find((d) => d.id === s.doctorId)!;
+    const fee = feeFor(doctor, s.type);
+    // online visits are paid now: the place is held for PAYMENT_MINUTES and the serial comes with the payment
+    const mustPay = s.type === 'video' && fee > 0;
     const appointment: Appointment = {
       id: newAppointmentId(),
       doctorId: doctor.id,
       sessionId: s.id,
       startsAt: s.startsAt,
       endsAt: s.endsAt,
-      serial: s.nextSerial,
+      serial: mustPay ? undefined : s.nextSerial,
       type: s.type,
       reason: input.reason.trim(),
       patientName: input.patientName,
-      fee: feeFor(doctor, s.type),
-      // taken at once until the session is full
-      status: 'confirmed',
+      fee,
+      // clinic visits are taken at once until the session is full
+      status: mustPay ? 'pending_payment' : 'confirmed',
       createdAt: new Date().toISOString(),
       ...(s.type === 'video' ? { videoEmail: input.videoEmail } : {}),
+      ...(mustPay
+        ? { payment: { status: 'pending' as const, amount: fee, payBy: new Date(Date.now() + PAYMENT_MINUTES * 60_000).toISOString() } }
+        : {}),
     };
     if (input.videoEmail) lastVideoEmail = input.videoEmail;
     appointments = [appointment, ...appointments];
@@ -345,11 +405,64 @@ export const appointmentsStore = {
     replace(id, () => updated);
     return updated;
   },
-  /** cancel; the place in the session is free for others. Returns an error message, or null. */
+  /**
+   * The payment went through (demo: the patient paid on the demo sheet; API: the app came back from SSLCommerz paid).
+   * The serial is given now, in payment order. Returns the appointment, or an error message.
+   */
+  pay: (id: string, method: string): Appointment | string => {
+    releaseExpired();
+    const current = appointments.find((a) => a.id === id);
+    if (!current) return 'Booking not found.';
+    if (current.status !== 'pending_payment') {
+      return current.status === 'cancelled' ? 'The time to pay is over and the place was released. Nothing was charged. Please book again.' : 'This booking is already paid.';
+    }
+    const session = current.sessionId ? findSession(current.sessionId, dhakaDay(new Date(current.startsAt)), current.id) : null;
+    const paidAt = new Date().toISOString();
+    if (!session || session.closed) {
+      // paid, but the session filled up or ended meanwhile: refund in full
+      replace(id, (a) => ({
+        ...a,
+        status: 'cancelled',
+        cancelledAt: paidAt,
+        cancelReason: 'The session filled up before the payment arrived',
+        payment: { ...a.payment!, status: 'refund_pending', paidAt, method, refundAmount: a.payment!.amount },
+      }));
+      refundLater(id);
+      return 'The session filled up before your payment arrived. The full amount is being refunded.';
+    }
+    const updated: Appointment = {
+      ...current,
+      status: 'confirmed',
+      serial: session.nextSerial,
+      payment: { ...current.payment!, status: 'paid', paidAt, method, payBy: undefined },
+    };
+    replace(id, () => updated);
+    return updated;
+  },
+  /** cancel; the place in the session is free for others, and a paid online visit is refunded in full. Returns an error message, or null. */
   cancel: (id: string, reason: string): string | null => {
     const current = appointments.find((a) => a.id === id);
+    // an unpaid booking can always be dropped: nothing was charged
+    if (current?.status === 'pending_payment') {
+      replace(id, (a) => ({
+        ...a,
+        status: 'cancelled',
+        cancelledAt: new Date().toISOString(),
+        cancelReason: reason,
+        payment: a.payment && { ...a.payment, status: 'expired', payBy: undefined },
+      }));
+      return null;
+    }
     if (!current || !canChange(current)) return `Cancelling is only possible up to ${CHANGE_CUTOFF_HOURS} hours before the session starts.`;
-    replace(id, (a) => ({ ...a, status: 'cancelled', cancelledAt: new Date().toISOString(), cancelReason: reason }));
+    const paid = current.payment?.status === 'paid';
+    replace(id, (a) => ({
+      ...a,
+      status: 'cancelled',
+      cancelledAt: new Date().toISOString(),
+      cancelReason: reason,
+      ...(paid ? { payment: { ...a.payment!, status: 'refund_pending' as const, refundAmount: a.payment!.amount } } : {}),
+    }));
+    if (paid) refundLater(id);
     return null;
   },
   /** the Google account for the video call; the old one loses access */
@@ -363,10 +476,10 @@ export const appointmentsStore = {
   updateReason: (id: string, reason: string) => replace(id, (a) => ({ ...a, reason: reason.trim() })),
 };
 
-/** confirmed appointments that have not ended yet (30 min visits), soonest first */
+/** confirmed appointments that have not ended yet, and online bookings still waiting for payment; soonest first */
 export function upcomingAppointments(list: Appointment[], now = Date.now()) {
   return list
-    .filter((a) => a.status === 'confirmed' && visitEndsAt(a) > now)
+    .filter((a) => (a.status === 'confirmed' || awaitingPayment(a, now)) && visitEndsAt(a) > now)
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 }
 
@@ -382,7 +495,29 @@ const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, hour: 'n
 export const formatTime = (iso: string) => timeFmt.format(new Date(iso));
 /** the time part of an appointment: "Serial 4 · from 1:00 PM" (old time bookings: "5:30 PM") */
 export const whenLabel = (a: Appointment) =>
-  a.serial ? `Serial ${a.serial} · from ${formatTime(a.startsAt)}` : formatTime(a.startsAt);
+  a.serial
+    ? `Serial ${a.serial} · from ${formatTime(a.startsAt)}`
+    : a.status === 'pending_payment'
+      ? `From ${formatTime(a.startsAt)} · serial after payment`
+      : formatTime(a.startsAt);
+
+/** "bKash", "Visa card" … with the amount: "৳800 paid by bKash" */
+export function paymentLine(a: Appointment) {
+  const p = a.payment;
+  if (!p) return `৳${a.fee} · pay at the clinic`;
+  switch (p.status) {
+    case 'pending':
+      return `৳${p.amount} · not paid yet`;
+    case 'paid':
+      return `৳${p.amount} paid${p.method ? ` by ${p.method}` : ''}`;
+    case 'expired':
+      return `৳${p.amount} · not paid, nothing was charged`;
+    case 'refund_pending':
+      return `৳${p.refundAmount ?? p.amount} refund on the way${p.method ? ` to your ${p.method}` : ''}`;
+    case 'refunded':
+      return `৳${p.refundAmount ?? p.amount} refunded${p.method ? ` to your ${p.method}` : ''}`;
+  }
+}
 /** e.g. "Mon, 21 Dec 2026" */
 export const formatDate = (iso: string) =>
   fmt({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(iso));

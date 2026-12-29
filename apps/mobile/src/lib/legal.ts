@@ -11,7 +11,7 @@
  * public launch, a lawyer in Bangladesh should review this text; the operator's
  * legal name and address are still to be added.
  */
-export const TERMS_VERSION = '2026-12-v1';
+export const TERMS_VERSION = '2026-12-v2';
 export const LEGAL_UPDATED = '29 December 2026';
 
 export type LegalDocId = 'terms' | 'privacy';
@@ -72,7 +72,7 @@ const terms: LegalDoc = {
       bullets: [
         'Doctors see patients in sessions (for example 4 PM – 7 PM), one by one in serial order. You choose a date and session, not an exact time. Each session takes a set number of patients; when it is full, choose another date or session.',
         'Be ready from the start of your session. For a clinic visit, arrive in time for your serial. For an online visit, the app shows which serial is being seen and turns on your Join button when the doctor calls you.',
-        'You can change the date or cancel for free up to 2 hours before your session starts.',
+        'You can change the date or cancel for free up to 2 hours before your session starts. A paid online visit cancelled in that time is refunded in full (section 6).',
         'A doctor may need to cancel or move a session, for example because of an emergency. We will tell you in the app as soon as we know, and you can book another date.',
         'Write the reason for your visit honestly. Only your doctor sees it.',
       ],
@@ -81,12 +81,29 @@ const terms: LegalDoc = {
       heading: '5. Fees and payment',
       bullets: [
         'Each doctor sets their own fee, which can differ for clinic and online visits. The app shows the fee before you book.',
-        'For now, you pay at the clinic, or the doctor\'s chamber after a video visit. The app does not take payments yet.',
-        'When online payment starts, we will update these terms with the payment and refund rules and ask you to accept them before you pay in the app.',
+        'Clinic visits are paid at the clinic.',
+        'Online visits are paid in the app when you book. Payments are handled by SSLCommerz, a payment gateway in Bangladesh, with bKash, Nagad, Rocket, cards and the other methods it offers. Your card number, PIN and wallet password go to SSLCommerz and your bank or wallet only; we never receive them.',
+        'After you book an online visit you have 15 minutes to pay. Your place is kept for that time, and your serial is given when the payment arrives, in the order payments arrive. If you do not pay in time, the place is released and nothing is charged.',
+        'The fee shown is the full amount you pay; there is no extra charge from us. Part of it is our service charge and the rest goes to the doctor.',
       ],
     },
     {
-      heading: '6. Video visits',
+      heading: '6. Refunds for online visits',
+      body: ['You do not need to ask for a refund in these cases. You get the full amount back when:'],
+      bullets: [
+        'you cancel up to 2 hours before your session starts;',
+        'the doctor or our team cancels your visit;',
+        'the doctor does not see you in the session;',
+        'your payment arrives after the place was released, after the session filled up, or for a visit already paid, or the gateway flags it for a security check.',
+      ],
+      after: [
+        'There is no refund if you cancel later than 2 hours before the session starts, or if the doctor calls you and you do not join.',
+        'Refunds go back to the account you paid from. Banks and wallets usually take 7–10 working days to show them.',
+        'If something about a payment looks wrong, contact us through Help & support with your booking ID.',
+      ],
+    },
+    {
+      heading: '7. Video visits',
       bullets: [
         'Online visits take place on Google Meet. Your doctor sends the meeting link in the app and admits only the email address on your booking, so join with that email.',
         'Google Meet is a service of Google. Google\'s own terms and privacy policy apply to the call itself.',
@@ -95,7 +112,7 @@ const terms: LegalDoc = {
       ],
     },
     {
-      heading: '7. The AI assistant and AI tools',
+      heading: '8. The AI assistant and AI tools',
       bullets: [
         'The AI assistant gives general health information only from sources that a clinician has reviewed. It is not a doctor. It cannot examine you, diagnose you, prescribe or change your medicines.',
         'AI answers can be wrong or incomplete. Always follow your own doctor\'s advice, and never stop or change a medicine because of an AI answer.',
@@ -104,7 +121,7 @@ const terms: LegalDoc = {
       ],
     },
     {
-      heading: '8. Medical records and prescriptions',
+      heading: '9. Medical records and prescriptions',
       bullets: [
         'You decide which doctors may see the records you upload, and for how long. You can stop sharing at any time.',
         'Upload only records that belong to you, or to a family member you manage, and only PDF, JPG or PNG files.',
@@ -112,13 +129,13 @@ const terms: LegalDoc = {
       ],
     },
     {
-      heading: '9. Reviews',
+      heading: '10. Reviews',
       body: [
         'After a completed visit you can review the doctor. Keep it honest and about your own visit. Do not include anyone\'s personal details, abuse or advertising. We may hold back a review that breaks these rules.',
       ],
     },
     {
-      heading: '10. Extra terms for doctors',
+      heading: '11. Extra terms for doctors',
       bullets: [
         'You must hold a valid BMDC registration, and keep it valid for as long as you see patients through the app. Tell us at once if it is suspended or ends.',
         'Everything you send us, or that our team sends for you, must be true: your registration certificate, national ID card, specialist degree and profile details. We review them before your profile is shown to patients.',
@@ -129,7 +146,7 @@ const terms: LegalDoc = {
       ],
     },
     {
-      heading: '11. What you must not do',
+      heading: '12. What you must not do',
       bullets: [
         'pretend to be someone else, or use another person\'s account;',
         'upload false, harmful or illegal content, or anything containing malware;',
@@ -139,31 +156,31 @@ const terms: LegalDoc = {
       ],
     },
     {
-      heading: '12. Suspending or closing an account',
+      heading: '13. Suspending or closing an account',
       body: [
         'You can ask to delete your account at any time from Privacy & data. The Privacy Policy explains what is removed and what must be kept by law.',
         'We may suspend or close an account that breaks these terms, puts patients at risk, or where a doctor\'s registration is no longer valid. Where it is safe and lawful, we will tell you why.',
       ],
     },
     {
-      heading: '13. Our responsibility',
+      heading: '14. Our responsibility',
       body: [
         'We work to keep the app accurate, safe and available, but we cannot promise it will always be free of errors or interruptions. We are not responsible for the medical advice of the doctors on the app, for Google Meet, or for problems caused by your phone or internet connection.',
         'Nothing in these terms limits any right you have, or any responsibility we have, that cannot be limited under the law of Bangladesh.',
       ],
     },
     {
-      heading: '14. Changes to these terms',
+      heading: '15. Changes to these terms',
       body: [
         'We may update these terms when the service or the law changes. When we do, we will show you the new version in the app and ask you to accept it before you continue. The version and date are shown at the top of this page.',
       ],
     },
     {
-      heading: '15. Law',
+      heading: '16. Law',
       body: ['These terms are governed by the laws of Bangladesh. Any dispute that we cannot settle together will be decided by the courts of Bangladesh.'],
     },
     {
-      heading: '16. Contact us',
+      heading: '17. Contact us',
       body: [
         'Questions about these terms: open Help & support in the app and send us a request. Doctors can also contact the team that set up their account.',
       ],
@@ -185,6 +202,7 @@ const privacy: LegalDoc = {
         'Account: your name, mobile number, email address (optional), date of birth and gender. Your password is stored only in a scrambled form that cannot be turned back into the password.',
         'Health information: allergies, conditions, medicines, reminders, height, readings such as blood pressure and sugar, your emergency contact, and the profiles of family members you add.',
         'Appointments: the doctor, date, session and serial, and the reason for the visit you write.',
+        'Payments for online visits: the amount, the method (for example bKash), the transaction and refund references, and when you paid. We never receive your card number, PIN or wallet password.',
         'Medical records you upload, such as reports and old prescriptions.',
         'AI conversations, if you use the AI assistant.',
         'Reviews you write and help requests you send us.',
@@ -227,6 +245,7 @@ const privacy: LegalDoc = {
         'a file storage service (Cloudinary) that keeps uploaded records and doctors\' papers as private files;',
         'Anthropic, which provides the AI model behind the AI assistant and AI tools (see section 5);',
         'Google, for video visits on Google Meet;',
+        'SSLCommerz, which takes payments for online visits and sends refunds. It receives the amount, a booking reference, and your name, mobile number and email for the receipt;',
         'SMS and notification services, to send verification codes, reminders and alerts.',
       ],
       after: ['We may also share information when the law requires it, or to protect someone\'s life or safety.'],
@@ -267,7 +286,8 @@ const privacy: LegalDoc = {
         'your identity is removed: your name, mobile number, email, address and emergency contact are erased, and the account can no longer be used;',
         'sign-in sessions, devices, notifications, AI conversations, reminders, help requests and the health information you entered yourself are deleted;',
         'your consents and record shares end;',
-        'appointments, prescriptions, uploaded records and information entered by doctors are kept, no longer linked to your name, for as long as the law requires medical records to be kept.',
+        'appointments, prescriptions, uploaded records and information entered by doctors are kept, no longer linked to your name, for as long as the law requires medical records to be kept;',
+        'payment and refund records are kept for as long as accounting and tax law requires.',
       ],
       after: [
         'An account with an upcoming appointment cannot be deleted until the appointment is over or cancelled. Doctors\' accounts are closed by our team, because their patients\' records must stay available.',

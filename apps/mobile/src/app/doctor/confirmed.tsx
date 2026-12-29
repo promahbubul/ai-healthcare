@@ -6,7 +6,7 @@ import { Icon } from '@/components/icon';
 import { StatusPill } from '@/components/status-pill';
 import { Group, SubScreen } from '@/components/sub-screen';
 import { useAppTheme } from '@/hooks/use-app-theme';
-import { formatDate, formatTime, useAppointments, visitEndsAt } from '@/lib/appointments-store';
+import { formatDate, formatTime, paymentLine, useAppointments, visitEndsAt } from '@/lib/appointments-store';
 import { doctors } from '@/lib/mock-data';
 import { spacing } from '@/theme';
 
@@ -106,7 +106,7 @@ export default function BookingConfirmedScreen() {
         />
         <Row icon="account-outline" title="Patient" value={appointment.patientName} />
         {appointment.reason ? <Row icon="text-box-outline" title="Reason" value={appointment.reason} /> : null}
-        <Row icon="cash" title="Fee" value={`৳${appointment.fee} · pay ${video ? 'after the call' : 'at the clinic'}`} />
+        <Row icon="cash" title={appointment.payment ? 'Payment' : 'Fee'} value={paymentLine(appointment)} />
         <Row icon="pound" title="Booking ID" value={appointment.id.toUpperCase()} />
       </Group>
 
@@ -126,7 +126,10 @@ export default function BookingConfirmedScreen() {
             />
           )}
           <NextStep icon="file-document-outline" text="Keep recent reports ready. You can share them from Records." />
-          <NextStep icon="calendar-refresh" text={serial ? 'Free change of date or cancel up to 2 hours before the session starts.' : 'Free reschedule or cancel up to 2 hours before.'} />
+          <NextStep
+            icon="calendar-refresh"
+            text={`${serial ? 'Free change of date or cancel up to 2 hours before the session starts.' : 'Free reschedule or cancel up to 2 hours before.'}${appointment.payment?.status === 'paid' ? ' If you cancel in time, the payment is refunded in full.' : ''}`}
+          />
         </View>
       </Group>
     </SubScreen>

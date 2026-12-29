@@ -24,6 +24,7 @@ export function AppointmentCard({ appointment }: { appointment: Appointment }) {
   if (!doctor) return null;
 
   const video = appointment.type === 'video';
+  const unpaid = appointment.status === 'pending_payment';
   // coloured only when the doctor has sent this patient the link (their turn)
   const canJoin = video && !!videoState?.ready;
   const waitLabel = videoState?.queue ? `Serial ${videoState.queue.serial} · waiting` : today ? 'Join on your turn' : `Join on ${relativeDay(appointment.startsAt)}`;
@@ -55,7 +56,17 @@ export function AppointmentCard({ appointment }: { appointment: Appointment }) {
       {videoState?.queue ? <QueuePanel state={videoState} tone="onPrimary" /> : null}
 
       <View style={styles.actions}>
-        {canJoin ? (
+        {unpaid ? (
+          <Button
+            mode="contained"
+            buttonColor={colors.onPrimary}
+            textColor={colors.primary}
+            icon="lock-outline"
+            style={styles.flex}
+            onPress={() => router.push({ pathname: '/appointment/pay', params: { id: appointment.id } })}>
+            Pay ৳{appointment.payment?.amount ?? appointment.fee}
+          </Button>
+        ) : canJoin ? (
           <Button
             mode="contained"
             buttonColor={colors.onPrimary}
@@ -91,7 +102,11 @@ export function AppointmentCard({ appointment }: { appointment: Appointment }) {
           {joinError}
         </Text>
       ) : null}
-      {video && appointment.videoEmail ? (
+      {unpaid ? (
+        <Text variant="labelSmall" style={[styles.caption, { color: colors.onPrimary }]} numberOfLines={2}>
+          Not paid yet: pay soon to keep your place and get your serial
+        </Text>
+      ) : video && appointment.videoEmail ? (
         <Text variant="labelSmall" style={[styles.caption, { color: colors.onPrimary }]} numberOfLines={1}>
           Google Meet · join as {appointment.videoEmail}
         </Text>
@@ -134,8 +149,8 @@ export function UpcomingRow({ appointment }: { appointment: Appointment }) {
           {appointment.patientName !== patient.fullName ? ` · for ${appointment.patientName.split(' ')[0]}` : ''}
         </Text>
       </View>
-      <Text variant="labelMedium" style={{ color: colors.primary }}>
-        {video ? 'Video' : 'Clinic'}
+      <Text variant="labelMedium" style={{ color: appointment.status === 'pending_payment' ? colors.error : colors.primary }}>
+        {appointment.status === 'pending_payment' ? 'Pay now' : video ? 'Video' : 'Clinic'}
       </Text>
       <Icon name="chevron-right" size={20} color={colors.onSurfaceVariant} />
     </Pressable>

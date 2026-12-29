@@ -20,6 +20,7 @@ export default function AppointmentLayout() {
       <Stack.Screen name="intake" options={{ title: 'Before your visit' }} />
       <Stack.Screen name="summary" options={{ title: 'Visit summary' }} />
       <Stack.Screen name="review" options={{ title: 'Rate your visit' }} />
+      <Stack.Screen name="pay" options={{ title: 'Pay for your visit' }} />
     </Stack>
   );
 }
