@@ -141,6 +141,12 @@ function TodayBoard() {
 
       {schedule.data && dayList.data ? <SessionsCard rules={schedule.data.rules} today={today} bookings={dayList.data.items} /> : null}
 
+      {schedule.data && dayList.data
+        ? liveSessions(schedule.data.rules, today, dayList.data.items)
+            .filter((x) => !(now?.status === 'IN_PROGRESS' && inSession(now, x.startsAt, x.type)))
+            .map((x) => <LiveSessionCard key={x.startsAt + x.type} session={x} />)
+        : null}
+
       {now ? <NowCard appointment={now} booked={(dayList.data?.items ?? []).filter((a) => a.status !== 'CANCELLED' && inSession(a, now.startsAt, now.type)).length} /> : null}
 
       <View>
@@ -236,6 +242,98 @@ function NowCard({ appointment: a, booked }: { appointment: DoctorAppointment; b
         </Text>
       </Card.Content>
     </Card>
+  );
+}
+
+type LiveSession = { startsAt: string; type: 'IN_PERSON' | 'ONLINE'; startTime: string; endTime: string; rows: DoctorAppointment[] };
+
+/** today's sessions running right now, with their bookings by serial */
+function liveSessions(rules: AvailabilityRule[], today: string, bookings: DoctorAppointment[]): LiveSession[] {
+  const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
+  const nowIso = new Date().toISOString();
+  const at = (t: string) => dhakaTime(today, Number(t.slice(0, 2)), Number(t.slice(3, 5)));
+  return rules
+    .filter((r) => r.weekday === weekday && at(r.startTime) <= nowIso && nowIso < at(r.endTime))
+    .map((r) => {
+      const type = r.type ?? 'IN_PERSON';
+      const startsAt = at(r.startTime);
+      const rows = bookings
+        .filter((a) => a.status !== 'CANCELLED' && inSession(a, startsAt, type))
+        .sort((x, y) => (x.serial ?? 999) - (y.serial ?? 999));
+      return { startsAt, type, startTime: r.startTime, endTime: r.endTime, rows };
+    });
+}
+
+/** the session going on now: how far the queue has got and who to call next */
+function LiveSessionCard({ session: s }: { session: LiveSession }) {
+  const { colors } = useAppTheme();
+  const online = s.type === 'ONLINE';
+  const seen = s.rows.filter((a) => a.status === 'COMPLETED').length;
+  const waitingRows = s.rows.filter((a) => a.status === 'CONFIRMED' || a.status === 'CHECKED_IN');
+  const next = waitingRows[0];
+  const open = () => router.push(sessionHref(s.startsAt, s.type) as Href);
+  return (
+    <Card mode="contained" style={{ backgroundColor: colors.primaryContainer }}>
+      <Card.Content style={styles.gap}>
+        <View style={styles.rowBetween}>
+          <Text variant="labelLarge" style={{ color: colors.onPrimaryContainer }}>
+            {online ? 'ONLINE SESSION NOW' : 'CLINIC SESSION NOW'}
+          </Text>
+          <StatusPill tone="good" label="Running" icon={online ? 'video-outline' : 'hospital-building'} />
+        </View>
+        <View style={[styles.sessionLine, { backgroundColor: colors.surface }]}>
+          <Icon name={online ? 'video-outline' : 'hospital-building'} size={18} color={colors.primary} />
+          <Text variant="bodyMedium" style={[styles.flex, styles.bold]}>
+            {online ? 'Online' : 'Clinic'} · {to12h(s.startTime)} – {to12h(s.endTime)}
+          </Text>
+          <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
+            {s.rows.length} booked
+          </Text>
+        </View>
+        <View style={styles.liveCounts}>
+          <LiveCount label="Seen" value={seen} />
+          <LiveCount label="Waiting" value={waitingRows.length} />
+        </View>
+        {next ? (
+          <>
+            <Text variant="labelMedium" style={{ color: colors.onPrimaryContainer }}>
+              NEXT
+            </Text>
+            <Text variant="titleLarge" style={[styles.bold, { color: colors.onPrimaryContainer }]}>
+              #{next.serial ?? '–'} · {next.patient.fullName}
+            </Text>
+            {next.reason ? (
+              <Text variant="bodyMedium" style={{ color: colors.onPrimaryContainer }}>
+                “{next.reason}”
+              </Text>
+            ) : null}
+          </>
+        ) : (
+          <Text variant="bodyMedium" style={{ color: colors.onPrimaryContainer }}>
+            {s.rows.length ? 'Everyone booked in this session has been seen.' : 'No one has booked this session yet.'}
+          </Text>
+        )}
+        <View style={styles.actions}>
+          <Button mode={next ? 'contained' : 'outlined'} icon={next ? (online ? 'send' : 'account-arrow-right-outline') : 'format-list-numbered'} onPress={open}>
+            {next ? (online ? 'Call next · send link' : 'Call next patient') : 'Patient list'}
+          </Button>
+        </View>
+      </Card.Content>
+    </Card>
+  );
+}
+
+function LiveCount({ label, value }: { label: string; value: number }) {
+  const { colors } = useAppTheme();
+  return (
+    <View style={[styles.liveCount, { backgroundColor: colors.surface }]}>
+      <Text variant="titleMedium" style={styles.bold}>
+        {value}
+      </Text>
+      <Text variant="labelSmall" style={{ color: colors.onSurfaceVariant }}>
+        {label}
+      </Text>
+    </View>
   );
 }
 
@@ -374,6 +472,8 @@ const styles = StyleSheet.create({
   split: { alignItems: 'flex-start', paddingHorizontal: spacing.md, justifyContent: 'center' },
   splitRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   session: { padding: spacing.md, gap: spacing.sm },
+  liveCounts: { flexDirection: 'row', gap: spacing.sm },
+  liveCount: { flex: 1, alignItems: 'center', paddingVertical: spacing.sm, borderRadius: radius.md },
   sessionLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md },
   bar: { height: 6, borderRadius: 3 },
 });
