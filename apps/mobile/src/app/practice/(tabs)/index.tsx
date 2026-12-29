@@ -1,7 +1,7 @@
 import { router, type Href } from 'expo-router';
 import { useCallback } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Avatar, Button, Card, Divider, Text } from 'react-native-paper';
+import { Avatar, Button, Card, Divider, ProgressBar, Text } from 'react-native-paper';
 
 import { Icon, type IconName } from '@/components/icon';
 import { AppointmentRow } from '@/components/practice/appointment-row';
@@ -11,9 +11,9 @@ import { SectionHeader } from '@/components/section-header';
 import { StatusPill } from '@/components/status-pill';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { practiceApi } from '@/lib/api/practice';
-import type { DoctorAppointment, MyDoctorProfile } from '@/lib/api/practice-types';
-import { dhakaDay, formatDate } from '@/lib/appointments-store';
-import { APPT_STATUS, patientLine, todayInDhaka, typeLabel, useMyPractice, useOnFocus, VERIFICATION, whenLabel } from '@/lib/practice';
+import type { AvailabilityRule, DoctorAppointment, MyDoctorProfile } from '@/lib/api/practice-types';
+import { dhakaDay, dhakaTime, formatDate } from '@/lib/appointments-store';
+import { APPT_STATUS, patientLine, to12h, todayInDhaka, typeLabel, useMyPractice, useOnFocus, VERIFICATION, whenLabel } from '@/lib/practice';
 import { useRequest } from '@/lib/use-request';
 import { radius, spacing } from '@/theme';
 
@@ -104,8 +104,17 @@ function VerificationCard({ profile }: { profile: MyDoctorProfile }) {
 function TodayBoard() {
   const { colors } = useAppTheme();
   const list = useRequest(practiceApi.appointments);
+  // all of today's bookings, seen ones too, to count how full each session is
+  const dayList = useRequest(practiceApi.appointments);
+  const schedule = useRequest(practiceApi.availability);
   const { run } = list;
-  const load = useCallback(() => run({ scope: 'upcoming' }), [run]);
+  const { run: runDay } = dayList;
+  const { run: runSchedule } = schedule;
+  const load = useCallback(() => {
+    void runDay({ date: todayInDhaka() });
+    void runSchedule();
+    return run({ scope: 'upcoming' });
+  }, [run, runDay, runSchedule]);
   useOnFocus(load);
 
   const all = list.data?.items ?? [];
@@ -114,7 +123,10 @@ function TodayBoard() {
   const now = all.find((a) => a.status === 'IN_PROGRESS') ?? todays.find((a) => a.status === 'CHECKED_IN');
   const requests = all.filter((a) => a.status === 'REQUESTED');
   const waiting = todays.filter((a) => a.status === 'CHECKED_IN').length;
-  const remaining = todays.filter((a) => a.status !== 'COMPLETED' && a.status !== 'NO_SHOW').length;
+  const left = todays.filter((a) => a.status !== 'COMPLETED' && a.status !== 'NO_SHOW');
+  const remaining = left.length;
+  const leftClinic = left.filter((a) => a.type === 'IN_PERSON').length;
+  const leftOnline = left.length - leftClinic;
 
   if (list.loading && !list.data) return <LoadingState label="Loading today’s appointments…" />;
   if (list.error) return <ErrorNotice message={list.error} onRetry={() => void load()} />;
@@ -124,8 +136,10 @@ function TodayBoard() {
       <View style={styles.stats}>
         <Stat icon="calendar-today" value={remaining} label="Left today" />
         <Stat icon="account-clock" value={waiting} label="Waiting" />
-        <Stat icon="help-circle-outline" value={requests.length} label="To confirm" warn={requests.length > 0} />
+        <SplitStat clinic={leftClinic} online={leftOnline} />
       </View>
+
+      {schedule.data && dayList.data ? <SessionsCard rules={schedule.data.rules} today={today} bookings={dayList.data.items} /> : null}
 
       {now ? <NowCard appointment={now} /> : null}
 
@@ -203,6 +217,109 @@ function NowCard({ appointment: a }: { appointment: DoctorAppointment }) {
   );
 }
 
+/** today's patients still to see, by kind */
+function SplitStat({ clinic, online }: { clinic: number; online: number }) {
+  const { colors } = useAppTheme();
+  const line = (icon: IconName, n: number, label: string) => (
+    <View style={styles.splitRow} accessibilityLabel={`${label}: ${n}`}>
+      <Icon name={icon} size={16} color={colors.primary} />
+      <Text variant="titleMedium" style={styles.bold}>
+        {n}
+      </Text>
+      <Text variant="labelSmall" style={{ color: colors.onSurfaceVariant }}>
+        {label}
+      </Text>
+    </View>
+  );
+  return (
+    <View style={[styles.stat, styles.split, { backgroundColor: colors.surface, borderColor: colors.outlineVariant }]}>
+      {line('hospital-building', clinic, 'Clinic')}
+      {line('video-outline', online, 'Online')}
+    </View>
+  );
+}
+
+/** today's sessions with how many patients each has booked, e.g. "Clinic · 5:00 PM – 9:00 PM · 18/30 booked" */
+function SessionsCard({ rules, today, bookings }: { rules: AvailabilityRule[]; today: string; bookings: DoctorAppointment[] }) {
+  const { colors } = useAppTheme();
+  const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
+  const active = bookings.filter((a) => a.status !== 'CANCELLED');
+  const sessions = rules
+    .filter((r) => r.weekday === weekday)
+    .sort((a, b) => a.startTime.localeCompare(b.startTime))
+    .map((r) => {
+      const at = (t: string) => dhakaTime(today, Number(t.slice(0, 2)), Number(t.slice(3, 5)));
+      const start = at(r.startTime);
+      const end = at(r.endTime);
+      const booked = active.filter((a) => a.startsAt >= start && a.startsAt < end).length;
+      return { ...r, booked, max: r.maxPatients ?? 30 };
+    });
+  const inside = sessions.reduce((n, s) => n + s.booked, 0);
+  const outside = active.length - inside;
+
+  return (
+    <View>
+      <SectionHeader title="Today's sessions" actionLabel="Edit" onAction={() => router.push('/practice/availability' as Href)} />
+      <Card mode="outlined" style={{ borderColor: colors.outlineVariant, backgroundColor: colors.surface }}>
+        {sessions.length ? (
+          sessions.map((s, i) => {
+            const online = s.type === 'ONLINE';
+            const full = s.booked >= s.max;
+            return (
+              <View key={`${s.startTime}-${i}`}>
+                {i ? <Divider /> : null}
+                <View
+                  style={styles.session}
+                  accessibilityLabel={`${online ? 'Online' : 'Clinic'} ${to12h(s.startTime)} to ${to12h(s.endTime)}: ${s.booked} of ${s.max} booked${full ? ', full' : ''}`}>
+                  <View style={styles.rowBetween}>
+                    <View style={[styles.splitRow, styles.flex]}>
+                      <Icon name={online ? 'video-outline' : 'hospital-building'} size={18} color={colors.primary} />
+                      <Text variant="titleSmall" style={[styles.bold, styles.flex]}>
+                        {online ? 'Online' : 'Clinic'} · {to12h(s.startTime)} – {to12h(s.endTime)}
+                      </Text>
+                    </View>
+                    {full ? (
+                      <StatusPill tone="critical" label="Full" />
+                    ) : (
+                      <Text variant="titleSmall" style={styles.bold}>
+                        {s.booked}/{s.max} booked
+                      </Text>
+                    )}
+                  </View>
+                  <ProgressBar
+                    progress={Math.min(1, s.booked / s.max)}
+                    color={full ? colors.error : colors.primary}
+                    style={[styles.bar, { backgroundColor: colors.surfaceVariant }]}
+                  />
+                  <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>
+                    {full ? `All ${s.max} places taken. New patients are told to book another date.` : `${s.max - s.booked} places left`}
+                  </Text>
+                </View>
+              </View>
+            );
+          })
+        ) : (
+          <View style={styles.session}>
+            <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
+              No sessions today. Patients cannot book today.
+            </Text>
+          </View>
+        )}
+        {outside > 0 ? (
+          <>
+            <Divider />
+            <View style={styles.session}>
+              <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>
+                {outside} {outside === 1 ? 'booking is' : 'bookings are'} outside today's sessions (booked at a set time).
+              </Text>
+            </View>
+          </>
+        ) : null}
+      </Card>
+    </View>
+  );
+}
+
 function Stat({ icon, value, label, warn }: { icon: IconName; value: number; label: string; warn?: boolean }) {
   const { colors } = useAppTheme();
   return (
@@ -230,4 +347,8 @@ const styles = StyleSheet.create({
   stats: { flexDirection: 'row', gap: spacing.sm },
   stat: { flex: 1, alignItems: 'center', gap: 2, paddingVertical: spacing.md, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth },
   start: { alignSelf: 'flex-start', marginTop: spacing.xs },
+  split: { alignItems: 'flex-start', paddingHorizontal: spacing.md, justifyContent: 'center' },
+  splitRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  session: { padding: spacing.md, gap: spacing.sm },
+  bar: { height: 6, borderRadius: 3 },
 });
