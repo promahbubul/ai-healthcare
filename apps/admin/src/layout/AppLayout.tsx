@@ -9,6 +9,7 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import MenuIcon from '@mui/icons-material/Menu';
 import MonitorHeartOutlinedIcon from '@mui/icons-material/MonitorHeartOutlined';
 import NotificationsOutlinedIcon from '@mui/icons-material/NotificationsOutlined';
+import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 import PeopleAltOutlinedIcon from '@mui/icons-material/PeopleAltOutlined';
 import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
 import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
@@ -55,6 +56,7 @@ const NAV: { group: string | null; items: NavItem[] }[] = [
     items: [
       { to: '/users', label: 'Users', icon: <PeopleAltOutlinedIcon /> },
       { to: '/appointments', label: 'Appointments', icon: <EventNoteOutlinedIcon /> },
+      { to: '/payments', label: 'Payments', icon: <PaymentsOutlinedIcon /> },
       { to: '/support', label: 'Support tickets', icon: <SupportAgentOutlinedIcon />, badge: 'tickets' },
       { to: '/clinics', label: 'Clinics & specialties', icon: <StoreOutlinedIcon /> },
     ],

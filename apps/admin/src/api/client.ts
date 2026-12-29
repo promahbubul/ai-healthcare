@@ -20,7 +20,7 @@ http.interceptors.request.use((config) => {
 });
 
 /** unwraps { data } and turns API errors into readable messages */
-export async function request<T>(method: 'get' | 'post' | 'patch', url: string, body?: unknown, params?: object): Promise<T> {
+export async function request<T>(method: 'get' | 'post' | 'patch' | 'put', url: string, body?: unknown, params?: object): Promise<T> {
   try {
     const res = await http.request<{ data: T }>({ method, url, data: body, params });
     return res.data.data;

@@ -1,8 +1,12 @@
 import { request, USE_MOCK_API } from './client';
 import * as mock from './mock';
 import * as mm from './mock-modules';
+import * as mp from './mock-payments';
 import type {
   AddDoctorInput,
+  AdminPayment,
+  CommissionInfo,
+  PaymentSummary,
   AdminRole,
   DocumentKind,
   AiIncident,
@@ -37,6 +41,18 @@ const enc = encodeURIComponent;
 
 /** One function per endpoint; the demo data answers when no API URL is set. */
 export const api = {
+  commission: (): Promise<CommissionInfo> => (USE_MOCK_API ? mp.getCommission() : request('get', '/admin/payments/commission')),
+  setCommission: (percent: number, note?: string): Promise<CommissionInfo> =>
+    USE_MOCK_API ? mp.setCommission(percent, note) : request('put', '/admin/payments/commission', { percent, ...(note ? { note } : {}) }),
+  // the latest 100 payments; the grid filters and sorts them
+  payments: (): Promise<AdminPayment[]> =>
+    USE_MOCK_API
+      ? mp.getPayments()
+      : request<{ items: AdminPayment[] }>('get', '/admin/payments', undefined, { pageSize: 100 }).then((r) => r.items),
+  paymentSummary: (from: string, to: string): Promise<PaymentSummary> =>
+    USE_MOCK_API ? mp.getPaymentSummary(from, to) : request('get', '/admin/payments/summary', undefined, { from, to }),
+  retryRefund: (id: string): Promise<AdminPayment> =>
+    USE_MOCK_API ? mp.retryRefund(id) : request('post', `/admin/payments/${enc(id)}/retry-refund`),
   login: (email: string, password: string): Promise<AdminSession> =>
     USE_MOCK_API ? mock.login(email, password) : request('post', '/auth/admin/login', { email, password }),
   overview: (): Promise<Overview> => (USE_MOCK_API ? mock.getOverview() : request('get', '/admin/overview')),

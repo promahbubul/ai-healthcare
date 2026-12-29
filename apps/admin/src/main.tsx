@@ -29,6 +29,7 @@ const router = createBrowserRouter([
       { path: 'users', lazy: () => import('@/pages/UsersPage').then((m) => ({ Component: m.UsersPage })) },
       { path: 'doctors', lazy: () => import('@/pages/DoctorsPage').then((m) => ({ Component: m.DoctorsPage })) },
       { path: 'reviews', lazy: () => import('@/pages/ReviewsPage').then((m) => ({ Component: m.ReviewsPage })) },
+      { path: 'payments', lazy: () => import('@/pages/PaymentsPage').then((m) => ({ Component: m.PaymentsPage })) },
       { path: 'appointments', lazy: () => import('@/pages/AppointmentsPage').then((m) => ({ Component: m.AppointmentsPage })) },
       { path: 'clinics', lazy: () => import('@/pages/ClinicsPage').then((m) => ({ Component: m.ClinicsPage })) },
       { path: 'support', lazy: () => import('@/pages/SupportPage').then((m) => ({ Component: m.SupportPage })) },

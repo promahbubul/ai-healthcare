@@ -292,3 +292,70 @@ export type SystemSettings = {
   supportPhone: string;
   emergencyHotline: string;
 };
+
+// ───────── Payments (online visit fees through SSLCommerz) ─────────
+// Shapes of GET /admin/payments*, as the backend sends them. Money is a string with 2 decimals.
+
+export type PaymentStatus = 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED' | 'CANCELLED';
+
+export type CommissionRate = {
+  id: string;
+  percent: string; // "10.00"
+  note: string | null;
+  createdAt: string;
+  createdBy: { id: string; fullName: string };
+};
+
+export type CommissionInfo = {
+  /** null: never set, no commission is taken */
+  current: CommissionRate | null;
+  percent: string;
+  history: CommissionRate[];
+};
+
+export type AdminPayment = {
+  id: string;
+  status: PaymentStatus;
+  provider: string;
+  transactionId: string;
+  bankTransactionId: string | null;
+  amount: string;
+  currency: string;
+  commissionPercent: string;
+  commissionAmount: string;
+  doctorAmount: string;
+  /** what reached us after the gateway's fee */
+  storeAmount: string | null;
+  method: string | null;
+  paidAt: string | null;
+  failureReason: string | null;
+  refund: { amount: string | null; reason: string | null; requestedAt: string; refundedAt: string | null; attempts: number; error: string | null } | null;
+  createdAt: string;
+  appointment: {
+    id: string;
+    type: 'ONLINE' | 'IN_PERSON';
+    status: string;
+    startsAt: string;
+    doctor: { id: string; fullName: string };
+    patient: { id: string; label: string };
+  };
+};
+
+export type PaymentTotals = {
+  paidCount: number;
+  refundCount: number;
+  gross: string;
+  commission: string;
+  doctorShare: string;
+  refunded: string;
+  gatewayFees: string;
+};
+
+export type PaymentSummary = {
+  from: string;
+  to: string;
+  currency: string;
+  totals: PaymentTotals;
+  doctors: (PaymentTotals & { doctorId: string; doctorName: string })[];
+  pendingRefunds: number;
+};

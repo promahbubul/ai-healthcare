@@ -36,6 +36,9 @@ export const keys = {
   roles: ['roles'] as const,
   flags: ['flags'] as const,
   settings: ['settings'] as const,
+  commission: ['commission'] as const,
+  payments: ['payments'] as const,
+  paymentSummary: ['paymentSummary'] as const,
 };
 
 export const useOverview = () => useQuery({ queryKey: keys.overview, queryFn: api.overview });
@@ -53,6 +56,10 @@ export const useTemplates = () => useQuery({ queryKey: keys.templates, queryFn: 
 export const useRoles = () => useQuery({ queryKey: keys.roles, queryFn: api.roles });
 export const useFlags = () => useQuery({ queryKey: keys.flags, queryFn: api.flags });
 export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: api.settings });
+export const useCommission = () => useQuery({ queryKey: keys.commission, queryFn: api.commission });
+export const usePayments = () => useQuery({ queryKey: keys.payments, queryFn: api.payments });
+export const usePaymentSummary = (from: string, to: string) =>
+  useQuery({ queryKey: [...keys.paymentSummary, from, to], queryFn: () => api.paymentSummary(from, to) });
 
 /** every admin action changes the audit log and the overview counts too */
 function useAfterAction(...extra: (readonly string[])[]) {
@@ -144,4 +151,14 @@ export function useUpdateFlag() {
 export function useSaveSettings() {
   const after = useAfterAction(keys.settings);
   return useMutation({ mutationFn: (v: { settings: SystemSettings; reason: string }) => api.saveSettings(v.settings, v.reason), onSuccess: after });
+}
+
+export function useSetCommission() {
+  const after = useAfterAction(keys.commission);
+  return useMutation({ mutationFn: (v: { percent: number; note?: string }) => api.setCommission(v.percent, v.note), onSuccess: after });
+}
+
+export function useRetryRefund() {
+  const after = useAfterAction(keys.payments, keys.paymentSummary);
+  return useMutation({ mutationFn: (id: string) => api.retryRefund(id), onSuccess: after });
 }
