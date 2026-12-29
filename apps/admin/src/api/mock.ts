@@ -2,10 +2,13 @@
  * Demo implementation of the admin API, used while VITE_API_URL is empty.
  * In-memory only: a page reload starts over. Names and numbers are made up.
  */
-import { aiIncidents, tickets } from './mock-modules';
-import { actor, audit, clone, DAY, iso, log, notFound, now, setSession, wait } from './mock-util';
+import { DOC_LABEL, missingPapers } from '@/labels';
+import { aiIncidents, getSpecialties, tickets } from './mock-modules';
+import { actor, audit, clone, DAY, iso, log, newId, notFound, now, setSession, wait } from './mock-util';
 import type {
+  AddDoctorInput,
   AdminAppointment,
+  DocumentKind,
   AdminSession,
   AdminUser,
   AuditLog,
@@ -71,9 +74,15 @@ const verifications: DoctorVerification[] = [
     submitted: { name: 'Farhana Islam', bmdcNumber: 'A-61234', qualification: 'MBBS, FCPS (Gynae)' },
     documents: [
       { id: 'd1', name: 'BMDC certificate.pdf', kind: 'bmdc_certificate', url: null },
-      { id: 'd2', name: 'FCPS degree.jpg', kind: 'degree', url: null },
+      { id: 'd2', name: 'FCPS degree.jpg', kind: 'specialist_degree', url: null },
+      { id: 'd2a', name: 'NID front.jpg', kind: 'nid_front', url: null },
+      { id: 'd2b', name: 'NID back.jpg', kind: 'nid_back', url: null },
       { id: 'd3', name: 'Profile photo.jpg', kind: 'photo', url: null },
     ],
+    isSpecialist: true,
+    specialistDegree: 'FCPS (Gynaecology)',
+    source: 'app',
+    addedBy: null,
     submittedAt: iso(2 * 3_600_000),
     status: 'pending',
     ai: {
@@ -97,9 +106,13 @@ const verifications: DoctorVerification[] = [
     submitted: { name: 'Tanvir Rahman', bmdcNumber: 'A-48817', qualification: 'MBBS, MD (Cardiology)' },
     documents: [
       { id: 'd4', name: 'BMDC.jpg', kind: 'bmdc_certificate', url: null },
-      { id: 'd5', name: 'MD certificate.pdf', kind: 'degree', url: null },
-      { id: 'd6', name: 'NID front.jpg', kind: 'national_id', url: null },
+      { id: 'd5', name: 'MD certificate.pdf', kind: 'specialist_degree', url: null },
+      { id: 'd6', name: 'NID front.jpg', kind: 'nid_front', url: null },
     ],
+    isSpecialist: true,
+    specialistDegree: 'MD (Cardiology)',
+    source: 'app',
+    addedBy: null,
     submittedAt: iso(9 * 3_600_000),
     status: 'pending',
     ai: {
@@ -123,8 +136,14 @@ const verifications: DoctorVerification[] = [
     submitted: { name: 'Sadia Chowdhury', bmdcNumber: 'A-70021', qualification: 'MBBS, DCH' },
     documents: [
       { id: 'd7', name: 'BMDC certificate.jpg', kind: 'bmdc_certificate', url: null },
+      { id: 'd7a', name: 'NID front.jpg', kind: 'nid_front', url: null },
+      { id: 'd7b', name: 'NID back.jpg', kind: 'nid_back', url: null },
       { id: 'd8', name: 'Selfie.jpg', kind: 'photo', url: null },
     ],
+    isSpecialist: false,
+    specialistDegree: null,
+    source: 'app',
+    addedBy: null,
     submittedAt: iso(1 * DAY + 4 * 3_600_000),
     status: 'pending',
     ai: {
@@ -147,6 +166,10 @@ const verifications: DoctorVerification[] = [
     specialty: 'Orthopedics',
     submitted: { name: 'Imran Hossain', bmdcNumber: 'A-55410', qualification: 'MBBS, MS (Ortho)' },
     documents: [{ id: 'd9', name: 'BMDC scan.pdf', kind: 'bmdc_certificate', url: null }],
+    isSpecialist: true,
+    specialistDegree: 'MS (Orthopaedics)',
+    source: 'admin',
+    addedBy: 'Shapla Admin',
     submittedAt: iso(2 * DAY),
     status: 'pending',
     ai: null, // OCR could not read the scan
@@ -159,7 +182,16 @@ const verifications: DoctorVerification[] = [
     phone: '+8801633445566',
     specialty: 'Dermatology',
     submitted: { name: 'Mitu Akter', bmdcNumber: 'A-66302', qualification: 'MBBS, DDV' },
-    documents: [{ id: 'd10', name: 'BMDC certificate.pdf', kind: 'bmdc_certificate', url: null }],
+    documents: [
+      { id: 'd10', name: 'BMDC certificate.pdf', kind: 'bmdc_certificate', url: null },
+      { id: 'd10a', name: 'NID front.jpg', kind: 'nid_front', url: null },
+      { id: 'd10b', name: 'NID back.jpg', kind: 'nid_back', url: null },
+      { id: 'd10c', name: 'DDV certificate.pdf', kind: 'specialist_degree', url: null },
+    ],
+    isSpecialist: true,
+    specialistDegree: 'DDV',
+    source: 'app',
+    addedBy: null,
     submittedAt: iso(6 * DAY),
     status: 'approved',
     ai: {
@@ -181,6 +213,10 @@ const verifications: DoctorVerification[] = [
     specialty: 'General medicine',
     submitted: { name: 'Arif Karim', bmdcNumber: 'A-39005', qualification: 'MBBS' },
     documents: [{ id: 'd11', name: 'certificate.png', kind: 'bmdc_certificate', url: null }],
+    isSpecialist: false,
+    specialistDegree: null,
+    source: 'app',
+    addedBy: null,
     submittedAt: iso(9 * DAY),
     status: 'rejected',
     ai: {
@@ -371,9 +407,64 @@ export async function verifyDoctor(id: string, body: VerifyDecision): Promise<Do
   const v = verifications.find((x) => x.id === id);
   if (!v) throw notFound('Application');
   if (v.status !== 'pending') throw new Error('This application was already decided');
+  // like the API: no approval until the papers are in
+  const missing = body.decision === 'approved' ? missingPapers(v) : [];
+  if (missing.length) throw new Error(`Upload these papers before approving: ${missing.map((k) => DOC_LABEL[k]).join(', ')}`);
   v.status = body.decision;
   v.review = { reviewer: actor(), at: new Date().toISOString(), reason: body.reason };
   log(`doctor.verify.${body.decision}`, v.doctorName, body.reason);
+  return clone(v);
+}
+
+/** a doctor met in person: account with a temporary password, application waiting for review */
+export async function addDoctor(input: AddDoctorInput): Promise<DoctorVerification> {
+  await wait(600);
+  const phone = input.phone.replace(/\s+/g, '');
+  if (users.some((u) => u.phone === phone) || verifications.some((v) => v.phone === phone)) {
+    throw new Error('An account with this phone number already exists');
+  }
+  if (verifications.some((v) => v.submitted.bmdcNumber.toLowerCase() === input.bmdcNumber.trim().toLowerCase())) {
+    throw new Error('Another doctor already has this BMDC number');
+  }
+  const specialty = (await getSpecialties()).find((x) => x.id === input.specialtyId);
+  if (!specialty) throw new Error('Choose a specialty');
+  const name = input.fullName.trim().replace(/^Dr\.?\s*/i, '');
+  const userId = newId('u');
+  users.unshift({ id: userId, name: `Dr. ${name}`, phone, email: input.email, role: 'doctor', status: 'pending', createdAt: new Date().toISOString(), lastActiveAt: null });
+  const v: DoctorVerification = {
+    id: newId('v'),
+    doctorId: userId,
+    doctorName: `Dr. ${name}`,
+    phone,
+    specialty: specialty.nameEn,
+    submitted: { name, bmdcNumber: input.bmdcNumber.trim(), qualification: input.isSpecialist ? `MBBS, ${input.specialistDegree}` : 'MBBS' },
+    documents: [],
+    isSpecialist: input.isSpecialist,
+    specialistDegree: input.isSpecialist ? input.specialistDegree : null,
+    source: 'admin',
+    addedBy: actor(),
+    submittedAt: new Date().toISOString(),
+    status: 'pending',
+    ai: null,
+    review: null,
+  };
+  verifications.unshift(v);
+  // never the password
+  log('doctor.created', v.doctorName, `Added in person with BMDC ${v.submitted.bmdcNumber}; must change the temporary password on first login`);
+  return clone(v);
+}
+
+/** attach a paper to an application (demo: kept as a link to the file in this browser) */
+export async function uploadPaper(verificationId: string, kind: DocumentKind, file: File): Promise<DoctorVerification> {
+  await wait(500);
+  const v = verifications.find((x) => x.id === verificationId);
+  if (!v) throw notFound('Application');
+  if (v.status !== 'pending') throw new Error('Papers can be added only while the application is pending');
+  if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type)) throw new Error('Use a PDF, JPG or PNG file');
+  if (file.size > 10 * 1024 * 1024) throw new Error('Files must be 10 MB or smaller');
+  if (kind === 'specialist_degree' && !v.isSpecialist) throw new Error('This application does not claim a specialist degree');
+  v.documents = [...v.documents.filter((d) => d.kind !== kind), { id: newId('d'), name: file.name, kind, url: URL.createObjectURL(file) }];
+  log('doctor.paper.uploaded', v.doctorName, DOC_LABEL[kind]);
   return clone(v);
 }
 

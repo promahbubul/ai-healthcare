@@ -51,7 +51,13 @@ export type DoctorVerification = {
   specialty: string;
   /** what the doctor typed in the application */
   submitted: { name: string; bmdcNumber: string; qualification: string };
-  documents: { id: string; name: string; kind: 'bmdc_certificate' | 'degree' | 'national_id' | 'photo'; url: string | null }[];
+  documents: VerificationDocument[];
+  /** claims a specialist degree (FCPS, MD, MS…); its certificate is then required */
+  isSpecialist: boolean;
+  specialistDegree: string | null;
+  /** applied in the app, or added by an admin who met the doctor */
+  source: 'app' | 'admin';
+  addedBy: string | null;
   submittedAt: string;
   status: VerificationStatus;
   /** AI only flags; the admin decides (readme §4.14) */
@@ -61,6 +67,25 @@ export type DoctorVerification = {
     modelVersion: string;
   } | null;
   review: { reviewer: string; at: string; reason: string } | null;
+};
+
+/** the papers an application can carry; BMDC and both NID sides always, the degree for specialists */
+export type DocumentKind = 'bmdc_certificate' | 'nid_front' | 'nid_back' | 'specialist_degree' | 'photo';
+export type VerificationDocument = { id: string; name: string; kind: DocumentKind; url: string | null };
+
+/** a doctor the admin met in person, with their papers */
+export type AddDoctorInput = {
+  fullName: string;
+  phone: string;
+  email: string | null;
+  temporaryPassword: string;
+  bmdcNumber: string;
+  specialtyId: string;
+  experienceYears: number;
+  consultationFee: number;
+  languages: string[];
+  isSpecialist: boolean;
+  specialistDegree: string | null;
 };
 
 export type VerifyDecision = { decision: 'approved' | 'rejected'; reason: string };

@@ -1,4 +1,4 @@
-import type { AiFeature, Permission } from '@/api/types';
+import type { AiFeature, DocumentKind, DoctorVerification, Permission } from '@/api/types';
 
 export const FEATURE_LABEL: Record<AiFeature, string> = {
   assistant: 'Health assistant',
@@ -25,3 +25,24 @@ export const PERMISSIONS: { key: Permission; label: string; description: string;
   { key: 'settings.manage', label: 'Change settings', description: 'Feature flags and system settings.', sensitive: true },
   { key: 'audit.view', label: 'View audit log', description: 'See every admin action.' },
 ];
+
+
+export const DOC_LABEL: Record<DocumentKind, string> = {
+  bmdc_certificate: 'BMDC registration certificate',
+  nid_front: 'National ID (front)',
+  nid_back: 'National ID (back)',
+  specialist_degree: 'Specialist degree certificate',
+  photo: 'Photo',
+};
+
+/** papers an application must carry before it can be approved */
+export const requiredPapers = (v: Pick<DoctorVerification, 'isSpecialist'>): DocumentKind[] => [
+  'bmdc_certificate',
+  'nid_front',
+  'nid_back',
+  ...(v.isSpecialist ? (['specialist_degree'] as const) : []),
+];
+
+/** required papers not uploaded yet */
+export const missingPapers = (v: Pick<DoctorVerification, 'isSpecialist' | 'documents'>): DocumentKind[] =>
+  requiredPapers(v).filter((k) => !v.documents.some((d) => d.kind === k));

@@ -2,7 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from './endpoints';
 import type {
+  AddDoctorInput,
   AiSourceInput,
+  DocumentKind,
+  DoctorVerification,
   Clinic,
   ClinicInput,
   FlagUpdate,
@@ -65,6 +68,19 @@ export function useSetUserStatus() {
 export function useVerifyDoctor() {
   const after = useAfterAction(keys.verifications, keys.users);
   return useMutation({ mutationFn: ({ id, ...body }: VerifyDecision & { id: string }) => api.verifyDoctor(id, body), onSuccess: after });
+}
+
+export function useAddDoctor() {
+  const after = useAfterAction(keys.verifications, keys.users);
+  return useMutation({ mutationFn: (body: AddDoctorInput) => api.addDoctor(body), onSuccess: after });
+}
+
+export function useUploadPaper() {
+  const after = useAfterAction(keys.verifications);
+  return useMutation({
+    mutationFn: ({ v, kind, file }: { v: Pick<DoctorVerification, 'id' | 'doctorId'>; kind: DocumentKind; file: File }) => api.uploadPaper(v, kind, file),
+    onSuccess: after,
+  });
 }
 
 export function useModerateReview() {

@@ -6,6 +6,8 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutlineOutlined';
 import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty';
 import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined';
+import PersonAddAltOutlinedIcon from '@mui/icons-material/PersonAddAltOutlined';
+import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import {
   Alert,
@@ -32,18 +34,13 @@ import {
 } from '@mui/material';
 import { useMemo, useState } from 'react';
 
-import { useVerifications, useVerifyDoctor } from '@/api/queries';
-import type { CheckField, CheckResult, DoctorVerification, VerificationStatus } from '@/api/types';
+import { useUploadPaper, useVerifications, useVerifyDoctor } from '@/api/queries';
+import type { CheckField, CheckResult, DocumentKind, DoctorVerification, VerificationStatus } from '@/api/types';
+import { AddDoctorDialog } from '@/components/AddDoctorDialog';
 import { EmptyNote, PageHeader, QueryState, StatusChip } from '@/components/common';
 import { ReasonDialog } from '@/components/ReasonDialog';
+import { DOC_LABEL, missingPapers, requiredPapers } from '@/labels';
 import { fmtDateTime, fmtPhone } from '@/theme';
-
-const DOC_KIND: Record<DoctorVerification['documents'][number]['kind'], string> = {
-  bmdc_certificate: 'BMDC certificate',
-  degree: 'Degree certificate',
-  national_id: 'National ID',
-  photo: 'Photo',
-};
 
 const FIELD_LABEL: Record<CheckField, string> = {
   name: 'Name',
@@ -67,6 +64,87 @@ function statusChip(s: VerificationStatus) {
 
 const flagCount = (v: DoctorVerification) => (v.ai ? v.ai.checks.filter((c) => c.result === 'mismatch').length : 0);
 
+/** the papers the application must carry; missing ones can be uploaded here (e.g. for a doctor added in person) */
+function Papers({ v }: { v: DoctorVerification }) {
+  const upload = useUploadPaper();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<DocumentKind | null>(null);
+  const required = requiredPapers(v);
+  const extra = v.documents.filter((d) => !required.includes(d.kind));
+  const missing = missingPapers(v);
+  const pick = (kind: DocumentKind, file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    setBusy(kind);
+    upload.mutate(
+      { v, kind, file },
+      { onError: (e) => setError(e instanceof Error ? e.message : 'Upload failed'), onSettled: () => setBusy(null) },
+    );
+  };
+
+  return (
+    <Box>
+      <Typography variant="subtitle2" sx={{ mb: 1 }}>
+        Papers ({required.length - missing.length} of {required.length} required)
+      </Typography>
+      {missing.length && v.status === 'pending' ? (
+        <Alert severity="warning" sx={{ mb: 1.5 }}>
+          Approve stays off until every required paper is uploaded. Missing: {missing.map((k) => DOC_LABEL[k]).join(', ')}.
+        </Alert>
+      ) : null}
+      <Table size="small" aria-label="Papers">
+        <TableBody>
+          {required.map((kind) => {
+            const d = v.documents.find((x) => x.kind === kind);
+            return (
+              <TableRow key={kind}>
+                <TableCell sx={{ fontWeight: 600, width: '40%' }}>{DOC_LABEL[kind]}</TableCell>
+                <TableCell>
+                  {d ? (
+                    d.url ? (
+                      <Chip icon={<DescriptionOutlinedIcon />} label={d.name} component="a" href={d.url} target="_blank" rel="noopener noreferrer" clickable size="small" />
+                    ) : (
+                      <Chip icon={<DescriptionOutlinedIcon />} label={d.name} variant="outlined" size="small" />
+                    )
+                  ) : (
+                    <StatusChip label="Missing" color="error" icon={<ErrorOutlineIcon />} />
+                  )}
+                </TableCell>
+                <TableCell align="right">
+                  {v.status === 'pending' ? (
+                    <Button size="small" component="label" startIcon={<UploadFileOutlinedIcon />} disabled={busy !== null}>
+                      {busy === kind ? 'Uploading…' : d ? 'Replace' : 'Upload'}
+                      <input hidden type="file" accept="application/pdf,image/jpeg,image/png" onChange={(e) => pick(kind, e.target.files?.[0])} />
+                    </Button>
+                  ) : null}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+          {extra.map((d) => (
+            <TableRow key={d.id}>
+              <TableCell sx={{ width: '40%' }}>{DOC_LABEL[d.kind]} (extra)</TableCell>
+              <TableCell colSpan={2}>
+                <Chip icon={<DescriptionOutlinedIcon />} label={d.name} variant="outlined" size="small" />
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {error ? (
+        <Alert severity="error" sx={{ mt: 1 }} onClose={() => setError(null)}>
+          {error}
+        </Alert>
+      ) : null}
+      {v.documents.every((d) => !d.url) ? (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+          Files open from secure, short-lived links once the API is connected. In the demo, papers you upload here open in this browser.
+        </Typography>
+      ) : null}
+    </Box>
+  );
+}
+
 function Detail({ v, onDecide }: { v: DoctorVerification; onDecide: (d: 'approved' | 'rejected') => void }) {
   const ai = v.ai;
   const mismatches = flagCount(v);
@@ -77,6 +155,7 @@ function Detail({ v, onDecide }: { v: DoctorVerification; onDecide: (d: 'approve
     { field: 'qualification', label: 'Qualification', submitted: v.submitted.qualification, read: ai?.extracted.qualification },
   ];
   const otherChecks = ai?.checks.filter((c) => !['name', 'bmdc_number'].includes(c.field)) ?? [];
+  const missing = missingPapers(v);
 
   return (
     <Card>
@@ -87,8 +166,13 @@ function Detail({ v, onDecide }: { v: DoctorVerification; onDecide: (d: 'approve
               {v.doctorName}
             </Typography>
             <Typography color="text.secondary">
-              {v.specialty} · {fmtPhone(v.phone)} · applied {fmtDateTime(v.submittedAt)}
+              {v.specialty}
+              {v.isSpecialist && v.specialistDegree ? ` · ${v.specialistDegree}` : ' · MBBS (not a specialist)'} · {fmtPhone(v.phone)} ·{' '}
+              {v.source === 'admin' ? `added by ${v.addedBy ?? 'an admin'}` : 'applied'} {fmtDateTime(v.submittedAt)}
             </Typography>
+            {v.source === 'admin' ? (
+              <Chip size="small" icon={<PersonAddAltOutlinedIcon />} label="Added in person" variant="outlined" sx={{ mt: 1 }} />
+            ) : null}
           </Box>
           {statusChip(v.status)}
         </Stack>
@@ -167,25 +251,7 @@ function Detail({ v, onDecide }: { v: DoctorVerification; onDecide: (d: 'approve
           </Box>
         ) : null}
 
-        <Box>
-          <Typography variant="subtitle2" sx={{ mb: 1 }}>
-            Documents ({v.documents.length})
-          </Typography>
-          <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
-            {v.documents.map((d) =>
-              d.url ? (
-                <Chip key={d.id} icon={<DescriptionOutlinedIcon />} label={`${DOC_KIND[d.kind]}: ${d.name}`} component="a" href={d.url} target="_blank" rel="noopener noreferrer" clickable />
-              ) : (
-                <Chip key={d.id} icon={<DescriptionOutlinedIcon />} label={`${DOC_KIND[d.kind]}: ${d.name}`} variant="outlined" />
-              ),
-            )}
-          </Stack>
-          {v.documents.every((d) => !d.url) ? (
-            <Typography variant="caption" color="text.secondary">
-              File previews open from secure, short-lived links once the API is connected.
-            </Typography>
-          ) : null}
-        </Box>
+        <Papers v={v} />
 
         <Divider />
 
@@ -194,7 +260,12 @@ function Detail({ v, onDecide }: { v: DoctorVerification; onDecide: (d: 'approve
             <Button color="error" variant="outlined" startIcon={<BlockIcon />} onClick={() => onDecide('rejected')}>
               Reject
             </Button>
-            <Button variant="contained" startIcon={<CheckCircleOutlineIcon />} onClick={() => onDecide('approved')}>
+            <Button
+              variant="contained"
+              startIcon={<CheckCircleOutlineIcon />}
+              disabled={missing.length > 0}
+              title={missing.length ? 'Upload the missing papers first' : undefined}
+              onClick={() => onDecide('approved')}>
               Approve
             </Button>
           </Stack>
@@ -215,6 +286,7 @@ export function DoctorsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [decision, setDecision] = useState<'approved' | 'rejected' | null>(null);
   const [snack, setSnack] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const list = useMemo(
     () =>
@@ -230,7 +302,15 @@ export function DoctorsPage() {
 
   return (
     <>
-      <PageHeader title="Doctor verification" subtitle="Check each doctor's BMDC registration and documents before they can see patients." />
+      <PageHeader
+        title="Doctor verification"
+        subtitle="Check each doctor's BMDC registration, national ID and degrees before they can see patients."
+        action={
+          <Button variant="contained" startIcon={<PersonAddAltOutlinedIcon />} onClick={() => setAdding(true)}>
+            Add doctor
+          </Button>
+        }
+      />
       <QueryState loading={q.isPending} error={q.error} onRetry={() => q.refetch()}>
         <Tabs value={tab} onChange={(_e, v: VerificationStatus) => setTab(v)} sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
           <Tab value="pending" label={`Pending (${count('pending')})`} />
@@ -263,7 +343,7 @@ export function DoctorsPage() {
                         </ListItemIcon>
                         <ListItemText
                           primary={v.doctorName}
-                          secondary={`${v.specialty} · ${!v.ai ? 'not read' : n ? `${n} mismatch${n > 1 ? 'es' : ''}` : 'no mismatches'} · ${fmtDateTime(v.submittedAt)}`}
+                          secondary={`${v.specialty} · ${missingPapers(v).length && v.status === 'pending' ? `${missingPapers(v).length} paper${missingPapers(v).length > 1 ? 's' : ''} missing` : !v.ai ? 'not read' : n ? `${n} mismatch${n > 1 ? 'es' : ''}` : 'no mismatches'} · ${fmtDateTime(v.submittedAt)}`}
                         />
                       </ListItemButton>
                     </Box>
@@ -296,6 +376,14 @@ export function DoctorsPage() {
           const v = await verify.mutateAsync({ id: selected!.id, decision: decision!, reason });
           setSnack(`${v.doctorName} ${v.status}`);
           setSelectedId(null);
+        }}
+      />
+      <AddDoctorDialog
+        open={adding}
+        onClose={() => setAdding(false)}
+        onAdded={(v) => {
+          setTab('pending');
+          setSelectedId(v.id);
         }}
       />
       <Snackbar open={!!snack} autoHideDuration={3000} onClose={() => setSnack(null)}>

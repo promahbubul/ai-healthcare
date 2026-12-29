@@ -2,7 +2,9 @@ import { request, USE_MOCK_API } from './client';
 import * as mock from './mock';
 import * as mm from './mock-modules';
 import type {
+  AddDoctorInput,
   AdminRole,
+  DocumentKind,
   AiIncident,
   AiSource,
   AiSourceInput,
@@ -45,6 +47,26 @@ export const api = {
     USE_MOCK_API ? mock.getVerifications() : request('get', '/admin/doctors/verifications'),
   verifyDoctor: (id: string, body: VerifyDecision): Promise<DoctorVerification> =>
     USE_MOCK_API ? mock.verifyDoctor(id, body) : request('post', `/admin/doctors/verifications/${enc(id)}/decision`, body),
+  addDoctor: (body: AddDoctorInput): Promise<DoctorVerification> =>
+    USE_MOCK_API
+      ? mock.addDoctor(body)
+      : request('post', '/admin/doctors', {
+          fullName: body.fullName,
+          phone: body.phone,
+          ...(body.email ? { email: body.email } : {}),
+          temporaryPassword: body.temporaryPassword,
+          registrationNumber: body.bmdcNumber,
+          isSpecialist: body.isSpecialist,
+          ...(body.isSpecialist && body.specialistDegree ? { specialistDegree: body.specialistDegree } : {}),
+          specialtyIds: [body.specialtyId],
+          experienceYears: body.experienceYears,
+          consultationFee: body.consultationFee,
+          languages: body.languages,
+        }),
+  uploadPaper: async (v: Pick<DoctorVerification, 'id' | 'doctorId'>, kind: DocumentKind, file: File): Promise<void> => {
+    if (USE_MOCK_API) await mock.uploadPaper(v.id, kind, file);
+    else await uploadPaperToApi(v.doctorId, kind, file);
+  },
   reviews: (): Promise<ModeratedReview[]> => (USE_MOCK_API ? mock.getReviews() : request('get', '/admin/reviews')),
   moderateReview: (id: string, body: ModerateReview): Promise<ModeratedReview> =>
     USE_MOCK_API ? mock.moderateReview(id, body) : request('patch', `/admin/reviews/${enc(id)}`, body),
@@ -87,3 +109,18 @@ export const api = {
   saveSettings: (body: SystemSettings, reason: string): Promise<SystemSettings> =>
     USE_MOCK_API ? mm.saveSettings(body, reason) : request('patch', '/admin/settings', { ...body, reason }),
 };
+
+/** API upload: ask for an upload slot, send the file to storage as a form, then confirm it */
+async function uploadPaperToApi(doctorId: string, kind: DocumentKind, file: File): Promise<void> {
+  const path = `/admin/doctors/${enc(doctorId)}/documents/${kind.replace(/_/g, '-')}`;
+  const start = await request<{ upload: { url: string; fields: Record<string, string>; fileField: string } }>('post', path, {
+    mimeType: file.type,
+    sizeBytes: file.size,
+  });
+  const form = new FormData();
+  for (const [k, v] of Object.entries(start.upload.fields)) form.append(k, v);
+  form.append(start.upload.fileField, file);
+  const res = await fetch(start.upload.url, { method: 'POST', body: form });
+  if (!res.ok) throw new Error('The file could not be uploaded. Please try again.');
+  await request('post', `${path}/complete`);
+}
