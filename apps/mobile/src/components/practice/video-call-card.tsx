@@ -107,7 +107,7 @@ export function VideoCallCard({ appointment: a, onError }: { appointment: Doctor
       <VideoEmailDialog
         visible={!!asking}
         title={asking === 'change' ? 'Join with another account' : 'Your Google account'}
-        note="Use the Google account you are signed in with in Meet. The patient sees this email in the invite."
+        note="Use the Google account you are signed in with in Meet. Guests do not see each other’s email in the invite."
         initial={v.email ?? ''}
         confirmLabel={blocked ? 'Save' : 'Join call'}
         who="doctor"
