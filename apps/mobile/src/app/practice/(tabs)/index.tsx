@@ -247,22 +247,24 @@ function NowCard({ appointment: a, booked }: { appointment: DoctorAppointment; b
   );
 }
 
-type LiveSession = { startsAt: string; type: 'IN_PERSON' | 'ONLINE'; startTime: string; endTime: string; rows: DoctorAppointment[] };
+type LiveSession = { startsAt: string; type: 'IN_PERSON' | 'ONLINE'; startTime: string; endTime: string; max: number; upcoming: boolean; rows: DoctorAppointment[] };
 
-/** today's sessions running right now, with their bookings by serial */
+/** today's sessions running right now, then the next one still to start today, with their bookings by serial */
 function liveSessions(rules: AvailabilityRule[], today: string, bookings: DoctorAppointment[]): LiveSession[] {
   const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
   const nowIso = new Date().toISOString();
   const at = (t: string) => dhakaTime(today, Number(t.slice(0, 2)), Number(t.slice(3, 5)));
-  return rules
-    .filter((r) => r.weekday === weekday && at(r.startTime) <= nowIso && nowIso < at(r.endTime))
+  const todays = rules.filter((r) => r.weekday === weekday).sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const live = todays.filter((r) => at(r.startTime) <= nowIso && nowIso < at(r.endTime));
+  const next = todays.find((r) => at(r.startTime) > nowIso);
+  return [...live, ...(next ? [next] : [])]
     .map((r) => {
       const type = r.type ?? 'IN_PERSON';
       const startsAt = at(r.startTime);
       const rows = bookings
         .filter((a) => a.status !== 'CANCELLED' && inSession(a, startsAt, type))
         .sort((x, y) => (x.serial ?? 999) - (y.serial ?? 999));
-      return { startsAt, type, startTime: r.startTime, endTime: r.endTime, rows };
+      return { startsAt, type, startTime: r.startTime, endTime: r.endTime, max: r.maxPatients ?? 30, upcoming: startsAt > nowIso, rows };
     });
 }
 
@@ -274,6 +276,44 @@ function LiveSessionCard({ session: s }: { session: LiveSession }) {
   const waitingRows = s.rows.filter((a) => a.status === 'CONFIRMED' || a.status === 'CHECKED_IN');
   const next = waitingRows[0];
   const open = () => router.push(sessionHref(s.startsAt, s.type) as Href);
+  if (s.upcoming) {
+    return (
+      <Card mode="outlined" style={{ borderColor: colors.outlineVariant, backgroundColor: colors.surface }}>
+        <Card.Content style={styles.gap}>
+          <View style={styles.rowBetween}>
+            <Text variant="labelLarge" style={{ color: colors.onSurfaceVariant }}>
+              {online ? 'NEXT SESSION · ONLINE' : 'NEXT SESSION · CLINIC'}
+            </Text>
+            <StatusPill tone="neutral" label={`Starts in ${startsIn(s.startsAt)}`} icon="clock-outline" />
+          </View>
+          <View style={[styles.sessionLine, { backgroundColor: colors.surfaceVariant }]}>
+            <Icon name={online ? 'video-outline' : 'hospital-building'} size={18} color={colors.primary} />
+            <Text variant="bodyMedium" style={[styles.flex, styles.bold]}>
+              {online ? 'Online' : 'Clinic'} · {to12h(s.startTime)} – {to12h(s.endTime)}
+            </Text>
+            <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
+              {s.rows.length}/{s.max} booked
+            </Text>
+          </View>
+          {next ? (
+            <Text variant="bodyMedium">
+              First: <Text style={styles.bold}>#{next.serial ?? '–'} · {next.patient.fullName}</Text>
+              {waitingRows.length > 1 ? ` and ${waitingRows.length - 1} more` : ''}
+            </Text>
+          ) : (
+            <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
+              No one has booked this session yet. {s.max} places open.
+            </Text>
+          )}
+          <View style={styles.actions}>
+            <Button mode="outlined" icon="format-list-numbered" onPress={open}>
+              Patient list
+            </Button>
+          </View>
+        </Card.Content>
+      </Card>
+    );
+  }
   return (
     <Card mode="contained" style={{ backgroundColor: colors.primaryContainer }}>
       <Card.Content style={styles.gap}>
@@ -323,6 +363,13 @@ function LiveSessionCard({ session: s }: { session: LiveSession }) {
       </Card.Content>
     </Card>
   );
+}
+
+/** "2h 5m", "40m" until a time */
+function startsIn(iso: string) {
+  const min = Math.max(0, Math.round((Date.parse(iso) - Date.now()) / 60_000));
+  const h = Math.floor(min / 60);
+  return h ? `${h}h ${min % 60}m` : `${min}m`;
 }
 
 function LiveCount({ label, value }: { label: string; value: number }) {
