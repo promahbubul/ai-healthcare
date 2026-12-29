@@ -79,30 +79,35 @@ export async function takeCertificatePhoto(): Promise<PickedFile | null> {
 
 export const canUseCamera = Platform.OS !== 'web';
 
+/** the server's signed upload instructions (POST the file with these fields) */
+export type UploadInstructions = { url: string; method: string; fields: Record<string, string>; fileField: string };
+
+/** Send a picked file straight to storage, as the server's instructions say. */
+export async function sendToStorage(upload: UploadInstructions, f: PickedFile, maxMb = MAX_CERT_MB) {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(upload.fields)) form.append(k, v);
+  if (Platform.OS === 'web') {
+    const blob = f.file ?? (await (await fetch(f.uri)).blob());
+    form.append(upload.fileField, blob, f.name);
+  } else {
+    // React Native reads the file from its uri
+    form.append(upload.fileField, { uri: f.uri, name: f.name, type: f.mimeType } as unknown as Blob);
+  }
+  let res: Response;
+  try {
+    res = await fetch(upload.url, { method: upload.method, body: form });
+  } catch {
+    throw new ApiError(0, 'NETWORK_ERROR', 'Could not upload. Check your internet connection and try again.');
+  }
+  if (!res.ok) throw new ApiError(res.status, 'UPLOAD_FAILED', res.status === 413 ? `The file is larger than ${maxMb} MB.` : 'The upload failed. Please try again.');
+}
+
 /** Upload a paper for the application under review (it must be PENDING). */
 export async function uploadDocument(kind: DocumentKind, f: PickedFile): Promise<UploadedDocument> {
   const { upload } = await practiceApi.startDocumentUpload(kind, { mimeType: f.mimeType, sizeBytes: f.sizeBytes });
 
-  if (USE_MOCK_API) {
-    await receiveFile(f.sizeBytes, kind);
-  } else {
-    const form = new FormData();
-    for (const [k, v] of Object.entries(upload.fields)) form.append(k, v);
-    if (Platform.OS === 'web') {
-      const blob = f.file ?? (await (await fetch(f.uri)).blob());
-      form.append(upload.fileField, blob, f.name);
-    } else {
-      // React Native reads the file from its uri
-      form.append(upload.fileField, { uri: f.uri, name: f.name, type: f.mimeType } as unknown as Blob);
-    }
-    let res: Response;
-    try {
-      res = await fetch(upload.url, { method: upload.method, body: form });
-    } catch {
-      throw new ApiError(0, 'NETWORK_ERROR', 'Could not upload. Check your internet connection and try again.');
-    }
-    if (!res.ok) throw new ApiError(res.status, 'UPLOAD_FAILED', res.status === 413 ? `The file is larger than ${MAX_CERT_MB} MB.` : 'The upload failed. Please try again.');
-  }
+  if (USE_MOCK_API) await receiveFile(f.sizeBytes, kind);
+  else await sendToStorage(upload, f);
 
   return practiceApi.completeDocumentUpload(kind);
 }

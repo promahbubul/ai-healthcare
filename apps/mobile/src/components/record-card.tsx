@@ -4,41 +4,42 @@ import { Card, Text, TouchableRipple } from 'react-native-paper';
 import { Icon, type IconName } from '@/components/icon';
 import { StatusPill } from '@/components/status-pill';
 import { useAppTheme } from '@/hooks/use-app-theme';
-import type { MedicalRecord, RecordKind } from '@/lib/mock-data';
 import { radius, spacing } from '@/theme';
 
-const kindIcon: Record<RecordKind, IconName> = {
-  report: 'file-document-outline',
-  prescription: 'prescription',
-  imaging: 'radiology-box-outline',
-};
-
-const kindLabel: Record<RecordKind, string> = {
-  report: 'Lab report',
-  prescription: 'Prescription',
-  imaging: 'Imaging',
-};
-
-export function RecordCard({ record, onPress }: { record: MedicalRecord; onPress?: () => void }) {
+/** One row in Medical records: an uploaded file or a prescription from a doctor. */
+export function RecordCard({
+  icon,
+  title,
+  subtitle,
+  badge,
+  onPress,
+}: {
+  icon: IconName;
+  title: string;
+  subtitle: string;
+  /** small status under the subtitle, e.g. "Being checked" */
+  badge?: { label: string; icon: IconName; tone: 'neutral' | 'good' | 'warning' };
+  onPress?: () => void;
+}) {
   const { colors } = useAppTheme();
 
   return (
     <Card mode="outlined" style={{ borderColor: colors.outlineVariant, backgroundColor: colors.surface }}>
-      <TouchableRipple onPress={onPress} borderless style={{ borderRadius: radius.lg }}>
+      <TouchableRipple onPress={onPress} borderless style={{ borderRadius: radius.lg }} accessibilityRole="button" accessibilityLabel={`${title}. ${subtitle}`}>
         <View style={styles.row}>
           <View style={[styles.iconBox, { backgroundColor: colors.surfaceVariant }]}>
-            <Icon name={kindIcon[record.kind]} size={22} color={colors.primary} />
+            <Icon name={icon} size={22} color={colors.primary} />
           </View>
           <View style={styles.flex}>
             <Text variant="titleSmall" numberOfLines={1}>
-              {record.title}
+              {title}
             </Text>
             <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }} numberOfLines={1}>
-              {kindLabel[record.kind]} · {record.source} · {record.date}
+              {subtitle}
             </Text>
-            {record.aiExplained ? (
+            {badge ? (
               <View style={styles.pill}>
-                <StatusPill tone="neutral" icon="robot-outline" label="AI explanation ready" />
+                <StatusPill tone={badge.tone} icon={badge.icon} label={badge.label} />
               </View>
             ) : null}
           </View>
