@@ -2,11 +2,15 @@ import type { Href } from 'expo-router';
 import { useSyncExternalStore } from 'react';
 
 import type { IconName } from '@/components/icon';
+import { apiRequest, errorMessage, isNotFound, USE_MOCK_API } from '@/lib/api/client';
 import { appointmentsStore, dhakaDay, formatTime, relativeDay } from '@/lib/appointments-store';
+import { authStore } from '@/lib/auth-store';
 
 /**
- * Demo in-app inbox until the notifications API is ready.
- * TODO: GET /notifications, PATCH /notifications/:id/read, POST /notifications/read-all (readme §8 `notifications`).
+ * The in-app inbox. With the real API: GET /notifications (newest first),
+ * POST /notifications/:id/read, POST /notifications/read-all, DELETE /notifications/:id.
+ * The server's text is lock-screen safe (no names or medicines); `data` holds ids,
+ * which pick the screen a tap opens. Without the API: demo notifications.
  */
 export type NotificationType = 'appointment' | 'medication' | 'doctor' | 'report' | 'follow_up' | 'security';
 
@@ -108,9 +112,86 @@ function seed(): AppNotification[] {
   return list;
 }
 
-let notifications = seed();
+/* ---- real API ---- */
+
+type ApiNotification = {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  data: Record<string, unknown> | null;
+  readAt: string | null;
+  createdAt: string;
+};
+
+function typeOf(t: string): NotificationType {
+  if (t.startsWith('SECURITY_') || t === 'ACCOUNT_DELETION_REJECTED') return 'security';
+  if (t === 'MEDICATION_REMINDER') return 'medication';
+  if (t.startsWith('PRESCRIPTION_') || t === 'RECORD_SHARED') return 'report';
+  if (t === 'VISIT_SUMMARY_READY' || t === 'CONSULTATION_COMPLETED') return 'follow_up';
+  if (t.startsWith('SUPPORT_')) return 'doctor';
+  return 'appointment';
+}
+
+/** where a tap goes; the doctor app has its own appointment screens */
+export function hrefFor(type: string, data: Record<string, unknown> | null | undefined): Href | undefined {
+  const str = (k: string) => (typeof data?.[k] === 'string' ? (data[k] as string) : undefined);
+  const doctor = authStore.get().role === 'doctor';
+  const appointmentId = str('appointmentId');
+  const prescriptionId = str('prescriptionId');
+  const ticketId = str('ticketId');
+  if (type === 'MEDICATION_REMINDER') return doctor ? undefined : '/';
+  if (prescriptionId && !doctor) return { pathname: '/records/prescription/[id]', params: { id: prescriptionId } };
+  if (ticketId) return { pathname: '/account/support/[id]', params: { id: ticketId } };
+  if (appointmentId) {
+    if (doctor) return { pathname: '/practice/appointment/[id]', params: { id: appointmentId } };
+    if (type === 'VISIT_SUMMARY_READY') return { pathname: '/appointment/summary', params: { id: appointmentId } };
+    return { pathname: '/appointment/[id]', params: { id: appointmentId } };
+  }
+  if (type.startsWith('SECURITY_') || type === 'ACCOUNT_DELETION_REJECTED') return doctor ? undefined : '/account/privacy';
+  return undefined;
+}
+
+const fromApi = (n: ApiNotification): AppNotification => ({
+  id: n.id,
+  type: typeOf(n.type),
+  title: n.title,
+  body: n.body,
+  createdAt: n.createdAt,
+  ...(n.readAt ? { readAt: n.readAt } : {}),
+  href: hrefFor(n.type, n.data),
+});
+
+let notifications: AppNotification[] = USE_MOCK_API ? seed() : [];
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
+
+async function load() {
+  const page = await apiRequest<{ items: ApiNotification[] }>('GET', '/notifications?pageSize=100');
+  notifications = page.items.map(fromApi);
+  emit();
+}
+
+if (!USE_MOCK_API) {
+  let signedInAs: string | null = null;
+  const check = () => {
+    const { server, mustChangePassword, mustAcceptTerms } = authStore.get();
+    const who = server && !mustChangePassword && !mustAcceptTerms ? server.me.id : null;
+    if (who === signedInAs) return;
+    signedInAs = who;
+    notifications = [];
+    emit();
+    if (who) void load().catch(() => undefined);
+  };
+  authStore.subscribe(check);
+  check();
+}
+
+const markLocal = (match: (n: AppNotification) => boolean) => {
+  const at = new Date().toISOString();
+  notifications = notifications.map((n) => (!n.readAt && match(n) ? { ...n, readAt: at } : n));
+  emit();
+};
 
 export const notificationsStore = {
   get: () => notifications,
@@ -118,22 +199,55 @@ export const notificationsStore = {
     listeners.add(l);
     return () => listeners.delete(l);
   },
+  /** fetch again (pull to refresh, a push arrived). Resolves to an error message, or null. */
+  reload: async (): Promise<string | null> => {
+    if (USE_MOCK_API) return null;
+    try {
+      await load();
+      return null;
+    } catch (err) {
+      return errorMessage(err);
+    }
+  },
   markRead: (id: string) => {
     if (!notifications.some((n) => n.id === id && !n.readAt)) return;
-    const at = new Date().toISOString();
-    notifications = notifications.map((n) => (n.id === id ? { ...n, readAt: at } : n));
-    emit();
+    markLocal((n) => n.id === id);
+    if (!USE_MOCK_API) void apiRequest('POST', `/notifications/${encodeURIComponent(id)}/read`).catch(() => undefined);
   },
-  markAllRead: () => {
-    if (!notifications.some((n) => !n.readAt)) return;
-    const at = new Date().toISOString();
-    notifications = notifications.map((n) => (n.readAt ? n : { ...n, readAt: at }));
-    emit();
+  markAllRead: async (): Promise<string | null> => {
+    if (!notifications.some((n) => !n.readAt)) return null;
+    if (!USE_MOCK_API) {
+      try {
+        await apiRequest('POST', '/notifications/read-all');
+      } catch (err) {
+        return errorMessage(err);
+      }
+    }
+    markLocal(() => true);
+    return null;
   },
-  remove: (id: string) => {
+  remove: async (id: string): Promise<string | null> => {
+    if (!USE_MOCK_API) {
+      try {
+        await apiRequest<void>('DELETE', `/notifications/${encodeURIComponent(id)}`);
+      } catch (err) {
+        if (!isNotFound(err)) return errorMessage(err);
+      }
+    }
     notifications = notifications.filter((n) => n.id !== id);
     emit();
+    return null;
   },
+};
+
+/* ---- what to be notified about (GET/PUT /notifications/preferences) ---- */
+
+export type NotificationPrefs = { appointmentReminders: boolean; medicationReminders: boolean; careUpdates: boolean };
+
+export const notificationPrefs = {
+  get: () => apiRequest<NotificationPrefs & { securityAlerts: boolean }>('GET', '/notifications/preferences'),
+  set: (patch: Partial<NotificationPrefs>) =>
+    apiRequest<NotificationPrefs & { securityAlerts: boolean }>('PUT', '/notifications/preferences', patch),
 };
 
 export function useNotifications() {

@@ -7,6 +7,8 @@ import { PaperProvider } from 'react-native-paper';
 import { Icon } from '@/components/icon';
 import { useAuth } from '@/lib/auth-store';
 import '@/lib/medicines-store';
+import '@/lib/notifications-store';
+import '@/lib/push';
 import { darkTheme, lightTheme } from '@/theme';
 import { ThemeModeProvider, useThemeMode } from '@/theme/theme-mode';
 

@@ -1,5 +1,5 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Chip, Divider, IconButton, Menu, Text } from 'react-native-paper';
 
@@ -44,6 +44,12 @@ export default function NotificationsListScreen() {
   const all = useNotifications();
   const [filter, setFilter] = useState<Filter>('all');
   const [snack, setSnack] = useState<string | null>(null);
+  // new ones may have come in since the list was loaded
+  useFocusEffect(
+    useCallback(() => {
+      void notificationsStore.reload();
+    }, []),
+  );
 
   const unread = all.filter((n) => !n.readAt).length;
   const shown = all
@@ -90,8 +96,7 @@ export default function NotificationsListScreen() {
             icon="check-all"
             disabled={!unread}
             onPress={() => {
-              notificationsStore.markAllRead();
-              setSnack('All notifications marked as read');
+              void notificationsStore.markAllRead().then((err) => setSnack(err ?? 'All notifications marked as read'));
             }}>
             Mark all as read
           </Button>
@@ -108,8 +113,7 @@ export default function NotificationsListScreen() {
                   notification={n}
                   onOpen={() => open(n)}
                   onRemove={() => {
-                    notificationsStore.remove(n.id);
-                    setSnack('Notification removed');
+                    void notificationsStore.remove(n.id).then((err) => setSnack(err ?? 'Notification removed'));
                   }}
                 />
               </View>

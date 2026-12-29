@@ -280,6 +280,13 @@ async function reloadPatient() {
   set({ server: { ...state.server, patient: patientProfile } });
 }
 
+/** things to do while the session still works, right before signing out (e.g. stop push to this phone) */
+const signOutTasks = new Set<() => Promise<unknown>>();
+export function beforeSignOut(task: () => Promise<unknown>) {
+  signOutTasks.add(task);
+  return () => signOutTasks.delete(task);
+}
+
 /** forget the sign-in on this device */
 async function endSession() {
   await clearTokens();
@@ -602,7 +609,10 @@ export const authStore = {
   },
   logout: () => {
     if (!USE_MOCK_API) {
-      void accountApi.logout().catch(() => undefined).finally(() => void endSession());
+      void Promise.allSettled([...signOutTasks].map((t) => t()))
+        .then(() => accountApi.logout())
+        .catch(() => undefined)
+        .finally(() => void endSession());
       return;
     }
     state = initial;
