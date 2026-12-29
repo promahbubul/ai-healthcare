@@ -14,6 +14,7 @@ import {
   feeFor,
   formatDate,
   formatTime,
+  relativeDay,
   sessionsFor,
   useAppointments,
   type Session,
@@ -75,6 +76,14 @@ export default function BookScreen() {
       </SubScreen>
     );
   }
+
+  // every session that day is full (not just over): say so and offer the next date with places
+  const dayFull = sessions.length > 0 && sessions.every((s) => s.closed === 'full' || s.mine || s.closed === 'ended') && sessions.some((s) => s.closed === 'full');
+  const nextFreeDay = days.find((d) => d > day && sessionsOn(d).some((s) => !s.closed && !s.mine)) ?? null;
+  const dayName = (d: string) => {
+    const r = relativeDay(`${d}T06:00:00Z`);
+    return r === 'Today' || r === 'Tomorrow' ? r.toLowerCase() : r;
+  };
 
   const pickDay = (d: string) => {
     setDay(d);
@@ -217,6 +226,25 @@ export default function BookScreen() {
       </Step>
 
       <Step n={2} title="Choose a session" hint="Bangladesh time (GMT+6)">
+        {dayFull ? (
+          <View style={[styles.full, { backgroundColor: colors.errorContainer }]} accessibilityLiveRegion="polite" accessibilityRole="alert">
+            <View style={styles.fullRow}>
+              <Icon name="calendar-alert" size={22} color={colors.onErrorContainer} />
+              <Text variant="titleSmall" style={[styles.bold, styles.flex, { color: colors.onErrorContainer }]}>
+                Bookings for {dayName(day)} are full. Please book another date.
+              </Text>
+            </View>
+            {nextFreeDay ? (
+              <Button mode="contained" icon="calendar-arrow-right" onPress={() => pickDay(nextFreeDay)} style={styles.left}>
+                {`Book ${dayName(nextFreeDay)}`}
+              </Button>
+            ) : (
+              <Text variant="bodySmall" style={{ color: colors.onErrorContainer }}>
+                This week is full. Please check again later.
+              </Text>
+            )}
+          </View>
+        ) : null}
         {sessions.length ? (
           sessions.map((s) => (
             <SessionCard
@@ -448,6 +476,9 @@ const styles = StyleSheet.create({
   },
   sessionIcon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   serialNum: { alignItems: 'center' },
+  full: { gap: spacing.md, padding: spacing.lg, borderRadius: radius.md },
+  fullRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  left: { alignSelf: 'flex-start' },
   empty: { alignItems: 'center', gap: spacing.sm, padding: spacing.lg, borderRadius: radius.md },
   reason: { minHeight: 88 },
   policy: { padding: spacing.lg, gap: spacing.md },

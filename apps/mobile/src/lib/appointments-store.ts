@@ -201,7 +201,7 @@ export const sessionTypesOf = (doctorId: string) => [...new Set((scheduleByDocto
 function sessionDenial(s: Session | null): string | null {
   if (!s) return 'The doctor does not hold this session on that day. Please choose again.';
   if (s.closed === 'ended') return 'This session is over. Please choose another date.';
-  if (s.closed === 'full') return `This session takes ${s.max} patients and it is full. Please choose another date or session.`;
+  if (s.closed === 'full') return `Bookings for ${relativeDay(s.startsAt).replace(/^(Today|Tomorrow)$/, (d) => d.toLowerCase())} are full (${s.max} patients). Please book another date.`;
   if (s.mine) return 'You already have a serial in this session.';
   return null;
 }
