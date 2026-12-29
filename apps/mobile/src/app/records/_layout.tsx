@@ -18,6 +18,7 @@ export default function RecordsLayout() {
       }}>
       <Stack.Screen name="[id]" options={{ title: 'Record' }} />
       <Stack.Screen name="prescription/[id]" options={{ title: 'Prescription' }} />
+      <Stack.Screen name="explain/[id]" options={{ title: 'Report explained' }} />
     </Stack>
   );
 }

@@ -1,18 +1,22 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Button, Dialog, Divider, List, Portal, Text, TextInput } from 'react-native-paper';
+import { Button, Dialog, Divider, IconButton, List, Portal, Text, TextInput } from 'react-native-paper';
 
+import { ChoiceChips } from '@/components/choice-chips';
 import { Icon } from '@/components/icon';
 import { StatusPill } from '@/components/status-pill';
 import { Group, SubScreen } from '@/components/sub-screen';
 import { useAppTheme } from '@/hooks/use-app-theme';
+import { useAppointments } from '@/lib/appointments-store';
 import { formatBytes } from '@/lib/credential-upload';
+import { useKnownDoctors } from '@/lib/doctors-store';
+import { recordTools, type RecordShare } from '@/lib/record-tools';
 import { RECORD_TYPE_LABEL, recordsStore, shortDate, useRecords } from '@/lib/records-store';
 import { spacing } from '@/theme';
 
-/** One uploaded record: open the file, rename it, or delete it. */
+/** One uploaded record: open, explain (lab reports), share with a doctor, rename or delete. */
 export default function RecordScreen() {
   const { colors } = useAppTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -23,6 +27,29 @@ export default function RecordScreen() {
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [title, setTitle] = useState('');
+  const [shares, setShares] = useState<RecordShare[] | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareDoctor, setShareDoctor] = useState<string | undefined>();
+  const [shareDays, setShareDays] = useState(30);
+  const [sharing, setSharing] = useState(false);
+  const { appointments } = useAppointments();
+  const known = useKnownDoctors();
+  // doctors the patient has booked with, most recent first
+  const myDoctors = useMemo(() => {
+    const ids = [...new Set([...appointments].sort((a, b) => b.startsAt.localeCompare(a.startsAt)).map((a) => a.doctorId))];
+    return ids.map((d) => ({ id: d, name: known[d]?.name ?? 'Doctor' })).filter((d) => known[d.id]);
+  }, [appointments, known]);
+
+  useEffect(() => {
+    let live = true;
+    recordTools.shares(id).then(
+      (list) => live && setShares(list),
+      () => live && setShares([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [id]);
 
   if (!record) {
     return (
@@ -67,6 +94,33 @@ export default function RecordScreen() {
     else router.back();
   };
 
+  const share = async () => {
+    const doctor = myDoctors.find((d) => d.id === shareDoctor);
+    if (!doctor) return;
+    setSharing(true);
+    try {
+      setShares(await recordTools.share(record.id, doctor, shareDays));
+      setShareOpen(false);
+      setShareDoctor(undefined);
+      setSnack(`${doctor.name} can see this for ${shareDays} days`);
+    } catch (err) {
+      setSnack((err as Error).message);
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  const revoke = async (s: RecordShare) => {
+    try {
+      setShares(await recordTools.revoke(record.id, s.id));
+      setSnack(`${s.doctor.fullName} can no longer see it`);
+    } catch (err) {
+      setSnack((err as Error).message);
+    }
+  };
+
+  const activeShares = (shares ?? []).filter((s) => s.active);
+
   return (
     <SubScreen
       snackbar={snack}
@@ -102,16 +156,42 @@ export default function RecordScreen() {
           description={`${record.mimeType === 'application/pdf' ? 'PDF' : 'Photo'} · ${formatBytes(record.sizeBytes)} · added ${shortDate(record.createdAt)}`}
           left={(p) => <List.Icon {...p} icon="paperclip" />}
         />
-        {record.activeShares ? (
-          <>
-            <Divider />
+      </Group>
+
+      {record.recordType === 'LAB_REPORT' && !checking ? (
+        <Group>
+          <List.Item
+            title="Explain this report"
+            description="AI explains each result in simple words"
+            left={(p) => <List.Icon {...p} icon="robot-outline" color={colors.primary} />}
+            right={(p) => <List.Icon {...p} icon="chevron-right" />}
+            onPress={() => router.push({ pathname: '/records/explain/[id]', params: { id: record.id } })}
+          />
+        </Group>
+      ) : null}
+
+      <Group label="Doctors who can see it">
+        {activeShares.map((s, i) => (
+          <View key={s.id}>
+            {i ? <Divider /> : null}
             <List.Item
-              title="Shared"
-              description={`With ${record.activeShares} ${record.activeShares === 1 ? 'doctor' : 'doctors'}`}
+              title={s.doctor.fullName}
+              description={s.expiresAt ? `Until ${shortDate(s.expiresAt)}` : 'No end date'}
               left={(p) => <List.Icon {...p} icon="account-eye-outline" />}
+              right={() => (
+                <IconButton icon="close" accessibilityLabel={`Stop sharing with ${s.doctor.fullName}`} onPress={() => void revoke(s)} />
+              )}
             />
-          </>
-        ) : null}
+          </View>
+        ))}
+        {activeShares.length ? <Divider /> : null}
+        <List.Item
+          title={activeShares.length ? 'Share with another doctor' : 'Share with a doctor'}
+          description={shares === null ? 'Loading…' : activeShares.length ? undefined : 'Only you can see it now'}
+          left={(p) => <List.Icon {...p} icon="share-variant-outline" color={colors.primary} />}
+          onPress={checking ? undefined : () => setShareOpen(true)}
+          disabled={checking}
+        />
       </Group>
 
       <View style={styles.actions}>
@@ -143,6 +223,38 @@ export default function RecordScreen() {
             </Button>
           </Dialog.Actions>
         </Dialog>
+        <Dialog visible={shareOpen} onDismiss={() => setShareOpen(false)}>
+          <Dialog.Title>Share with a doctor</Dialog.Title>
+          <Dialog.Content style={styles.dialog}>
+            {myDoctors.length ? (
+              <>
+                <ChoiceChips options={myDoctors.map((d) => ({ label: d.name, value: d.id }))} value={shareDoctor} onChange={setShareDoctor} />
+                <Text variant="labelLarge">For how long</Text>
+                <ChoiceChips
+                  options={[
+                    { label: '7 days', value: 7 },
+                    { label: '30 days', value: 30 },
+                    { label: '90 days', value: 90 },
+                  ]}
+                  value={shareDays}
+                  onChange={(v) => setShareDays(v ?? 30)}
+                />
+                <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>
+                  The doctor can view and download this file until then. You can stop sharing any time, and you can see
+                  when it was opened.
+                </Text>
+              </>
+            ) : (
+              <Text variant="bodyMedium">Book a visit first: you can share records with the doctors you have booked.</Text>
+            )}
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button onPress={() => setShareOpen(false)}>Cancel</Button>
+            <Button onPress={() => void share()} loading={sharing} disabled={!shareDoctor || sharing}>
+              Share
+            </Button>
+          </Dialog.Actions>
+        </Dialog>
         <Dialog visible={deleteOpen} onDismiss={() => setDeleteOpen(false)}>
           <Dialog.Title>Delete this record?</Dialog.Title>
           <Dialog.Content>
@@ -167,4 +279,5 @@ const styles = StyleSheet.create({
   head: { gap: spacing.sm },
   bold: { fontWeight: '700' },
   actions: { flexDirection: 'row', gap: spacing.sm, justifyContent: 'center' },
+  dialog: { gap: spacing.md },
 });

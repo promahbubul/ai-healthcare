@@ -230,3 +230,8 @@ export function useKnownDoctor(id: string | undefined) {
   const s = useDoctorsState();
   return id ? s.byId[id] : undefined;
 }
+
+/** every doctor seen so far, by id */
+export function useKnownDoctors() {
+  return useDoctorsState().byId;
+}

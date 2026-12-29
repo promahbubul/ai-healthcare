@@ -38,6 +38,7 @@ Status:
 | Rate the doctor | `POST /reviews` | `GET/POST /appointments/:id/review` | adapt: path |
 | Prescriptions | mock-data | `GET /prescriptions`, `GET /prescriptions/:id` | ok |
 | Medical records | mock-data | `/medical-records` (upload-signature, complete-upload, list, share, access log) | ok |
+| Lab report explained by AI | demo | `GET /medical-records/:id/explanation`, `POST /medical-records/:id/explain { language?, refresh? }` (needs AI consent; result kept) | new |
 | Health tracking | health store | `/health-metrics` (types, add, list, summary, series) | ok |
 | Medication reminders | demo | `/medication-reminders` (+ `schedule`, `logs`, `adherence`) | ok |
 | Medicine search (brands / generics) | mock-data | `GET /medicines/search?q=` (2+ letters) returns `{ brands, generics }`; `GET /medicines/:id` | new |

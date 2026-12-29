@@ -132,6 +132,9 @@ export const recordsStore = {
     return () => listeners.delete(l);
   },
   reload: load,
+  /** change one record in the list (e.g. its share count after sharing) */
+  patch: (id: string, change: Partial<UploadedRecord>) =>
+    set({ records: state.records.map((r) => (r.id === id ? { ...r, ...change } : r)) }),
   /**
    * Upload in three steps: the server reserves the record and signs an upload →
    * the file goes straight to storage → the server checks it (real type, size).
