@@ -3,6 +3,7 @@
  * implementations in ./mock until EXPO_PUBLIC_API_URL is set.
  */
 import { apiRequest, USE_MOCK_API } from './client';
+import * as live from './ai-adapters';
 import * as mock from './mock';
 import type {
   AfterVisitSummary,
@@ -34,21 +35,21 @@ import type {
 const enc = encodeURIComponent;
 
 export const api = {
-  specialties: (): Promise<Specialty[]> => (USE_MOCK_API ? mock.getSpecialties() : apiRequest('GET', '/specialties')),
+  specialties: (): Promise<Specialty[]> => (USE_MOCK_API ? mock.getSpecialties() : live.specialties()),
 
   // 4.8
   triage: (body: TriageRequest): Promise<TriageResponse> =>
-    USE_MOCK_API ? mock.triage(body) : apiRequest('POST', '/ai/triage', body),
+    USE_MOCK_API ? mock.triage(body) : live.triage(body),
 
   // 4.9
   drugCheck: (body: DrugCheckRequest): Promise<DrugCheckResponse> =>
-    USE_MOCK_API ? mock.drugCheck(body) : apiRequest('POST', '/ai/drug-check', body),
+    USE_MOCK_API ? mock.drugCheck(body) : live.drugCheck(body),
 
   // 4.10
   searchMedicines: (q: string): Promise<MedicineSearchResponse> =>
     USE_MOCK_API ? mock.searchMedicines(q) : apiRequest('GET', `/medicines/search?q=${enc(q)}`),
   medicineGuide: (genericId: string, lang: 'bn' | 'en'): Promise<MedicineGuideResponse> =>
-    USE_MOCK_API ? mock.medicineGuide(genericId, lang) : apiRequest('GET', `/medicines/${enc(genericId)}/guide?lang=${lang}`),
+    USE_MOCK_API ? mock.medicineGuide(genericId, lang) : live.medicineGuide(genericId, lang),
 
   // 4.11
   intakeQuestions: (appointmentId: string): Promise<IntakeQuestionsResponse> =>
@@ -68,7 +69,7 @@ export const api = {
 
   // 4.13
   matchDoctors: (body: MatchRequest): Promise<MatchResponse> =>
-    USE_MOCK_API ? mock.matchDoctors(body) : apiRequest('POST', '/doctors/match', body),
+    USE_MOCK_API ? mock.matchDoctors(body) : live.matchDoctors(body),
 
   // 4.15
   myReview: (appointmentId: string): Promise<MyReview> =>

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Card, Chip, List, Text } from 'react-native-paper';
 
+import { AiConsentCard } from '@/components/ai-consent-card';
 import { Icon, type IconName } from '@/components/icon';
 import { Bullets, EmptyState, ErrorNotice, LoadingState } from '@/components/request-state';
 import { Group, SubScreen } from '@/components/sub-screen';
@@ -84,7 +85,11 @@ export default function MedicineGuideScreen() {
           </View>
 
           {!data.available || !data.guide ? (
-            <EmptyState icon="book-off-outline" title="No reviewed information yet" body={t(data.message)} />
+            data.unavailableReason === 'AI_CONSENT_REQUIRED' ? (
+              <AiConsentCard onAccepted={() => void req.run(id, language)} />
+            ) : (
+              <EmptyState icon="book-off-outline" title="No reviewed information yet" body={t(data.message)} />
+            )
           ) : (
             <>
               <View style={[styles.reminder, { backgroundColor: colors.tertiaryContainer }]}>
@@ -111,7 +116,8 @@ export default function MedicineGuideScreen() {
               ) : null}
               {data.source ? (
                 <Text variant="labelSmall" style={{ color: colors.onSurfaceVariant }}>
-                  Source: {data.source.name} · reviewed {new Date(data.source.reviewedAt).toLocaleDateString('en-GB')}
+                  Source: {data.source.name}
+                  {data.source.reviewedAt ? ` · reviewed ${new Date(data.source.reviewedAt).toLocaleDateString('en-GB')}` : ''}
                 </Text>
               ) : null}
             </>

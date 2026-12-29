@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Button, Card, Text, TextInput } from 'react-native-paper';
 
+import { AiConsentCard } from '@/components/ai-consent-card';
 import { ChoiceChips } from '@/components/choice-chips';
 import { DisclaimerBanner } from '@/components/disclaimer-banner';
 import { EmergencyCard } from '@/components/emergency-card';
@@ -11,6 +12,7 @@ import { Bullets, ErrorNotice, LoadingState } from '@/components/request-state';
 import { StatusPill, type Tone } from '@/components/status-pill';
 import { Group, SubScreen } from '@/components/sub-screen';
 import { useAppTheme } from '@/hooks/use-app-theme';
+import { needsAiConsent } from '@/lib/api/ai';
 import { api } from '@/lib/api/endpoints';
 import type { TriageRequest, TriageResponse, Urgency } from '@/lib/api/types';
 import { useLocalize } from '@/lib/localize';
@@ -48,6 +50,8 @@ export default function TriageScreen() {
   const [lastRequest, setLastRequest] = useState<TriageRequest | null>(null);
   const req = useRequest(api.triage);
   const result = req.data;
+  const consentNeeded = needsAiConsent(req.rawError);
+  const retry = () => lastRequest && void submit(lastRequest);
 
   const submit = async (request: TriageRequest) => {
     setLastRequest(request);
@@ -114,6 +118,14 @@ export default function TriageScreen() {
         }>
         {result.emergency ? (
           <EmergencyCard emergency={result.emergency} />
+        ) : result.outcome ? (
+          <View style={[styles.result, { backgroundColor: colors.surface, borderColor: colors.outlineVariant }]}>
+            <StatusPill tone="neutral" label={result.outcome === 'unclear' ? 'Need more detail' : 'Not a health question'} icon="help-circle-outline" />
+            <Text variant="bodyMedium">{t(result.reason)}</Text>
+            <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>
+              Start over and describe what you feel, where, and since when.
+            </Text>
+          </View>
         ) : (
           <View style={[styles.result, { backgroundColor: colors.surface, borderColor: colors.outlineVariant }]}>
             <StatusPill tone={view.tone} label={view.label} icon={view.icon} />
@@ -216,6 +228,12 @@ export default function TriageScreen() {
         </Text>
         <ChoiceChips options={SEVERITIES} value={severity} onChange={setSeverity} />
       </View>
+
+      {consentNeeded ? (
+        <AiConsentCard onAccepted={retry} />
+      ) : req.error ? (
+        <ErrorNotice message={req.error} onRetry={retry} />
+      ) : null}
 
       <DisclaimerBanner compact />
     </SubScreen>

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Button, Card, Chip, Divider, IconButton, Switch, Text, TextInput } from 'react-native-paper';
 
+import { AiConsentCard } from '@/components/ai-consent-card';
 import { Icon, type IconName } from '@/components/icon';
 import { ErrorNotice, LoadingState } from '@/components/request-state';
 import { StatusPill, type Tone } from '@/components/status-pill';
@@ -26,6 +27,8 @@ const typeLabel: Record<DrugFinding['type'], string> = {
   INTERACTION: 'Medicine interaction',
   ALLERGY: 'Allergy warning',
   DUPLICATE: 'Same ingredient twice',
+  CAUTION: 'Caution',
+  UNVERIFIED: 'Not verified',
 };
 
 export default function DrugCheckScreen() {
@@ -66,7 +69,19 @@ export default function DrugCheckScreen() {
             Change medicines
           </Button>
         }>
-        {result.findings.length === 0 ? (
+        {result.aiSkipped === 'consent' ? <AiConsentCard onAccepted={() => void check()} /> : null}
+        {result.aiSkipped ? (
+          <View style={[styles.summary, { backgroundColor: colors.warningContainer }]}>
+            <Icon name="help-circle-outline" size={24} color={colors.onWarning} />
+            <Text variant="bodyMedium" style={[styles.flex, { color: colors.onWarning }]}>
+              {result.aiSkipped === 'consent'
+                ? 'Only your allergies and repeated ingredients were checked. Allow AI above to also check interactions.'
+                : 'Only your allergies and repeated ingredients were checked; the interaction check is not available right now. Ask your pharmacist.'}
+            </Text>
+          </View>
+        ) : null}
+
+        {result.findings.length === 0 && result.aiSkipped ? null : result.findings.length === 0 ? (
           <View style={[styles.summary, { backgroundColor: colors.goodContainer }]}>
             <Icon name="check-circle" size={26} color={colors.onGood} />
             <Text variant="bodyLarge" style={[styles.flex, { color: colors.onGood }]}>

@@ -3,12 +3,16 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Avatar, Button, Card, Text, TextInput } from 'react-native-paper';
 
+import { AiConsentCard } from '@/components/ai-consent-card';
 import { ChoiceChips } from '@/components/choice-chips';
+import { EmergencyCard } from '@/components/emergency-card';
 import { Icon } from '@/components/icon';
 import { EmptyState, ErrorNotice, LoadingState } from '@/components/request-state';
 import { SubScreen } from '@/components/sub-screen';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { formatTime, relativeDay } from '@/lib/appointments-store';
+import { needsAiConsent } from '@/lib/api/ai';
+import { USE_MOCK_API } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { MatchedDoctor, MatchRequest } from '@/lib/api/types';
 import { useLocalize } from '@/lib/localize';
@@ -37,7 +41,8 @@ export default function MatchScreen() {
   const specialties = useRequest(api.specialties, { auto: [] });
   const match = useRequest(api.matchDoctors, params.specialty ? { auto: [{ specialtySlug: params.specialty, language }] } : {});
 
-  const canSearch = !!specialty || need.trim().length >= 3 || district.trim().length > 0;
+  // the server needs a specialty or a few words to go on
+  const canSearch = !!specialty || need.trim().length >= (USE_MOCK_API ? 3 : 5) || (USE_MOCK_API && district.trim().length > 0);
   const search = () =>
     match.run({
       need: specialty ? undefined : need.trim() || undefined,
@@ -98,9 +103,15 @@ export default function MatchScreen() {
       </View>
 
       {match.loading ? <LoadingState label="Finding doctors for you…" /> : null}
-      {match.error ? <ErrorNotice message={match.error} onRetry={search} /> : null}
+      {needsAiConsent(match.rawError) ? (
+        <AiConsentCard onAccepted={() => void search()} />
+      ) : match.error ? (
+        <ErrorNotice message={match.error} onRetry={search} />
+      ) : null}
 
-      {result && !match.loading ? (
+      {result?.emergency && !match.loading ? <EmergencyCard emergency={result.emergency} /> : null}
+
+      {result && !result.emergency && !match.loading ? (
         <View style={styles.results}>
           {result.specialty ? (
             <View style={[styles.banner, { backgroundColor: colors.primaryContainer }]}>

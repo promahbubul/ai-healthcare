@@ -46,6 +46,8 @@ export type TriageResponse = {
   reason: Localized | null;
   warningSigns: Localized[];
   disclaimer: Localized;
+  /** real API: the AI could not place it (too vague, or not a health question); `reason` says what to do */
+  outcome?: 'unclear' | 'not_health';
 };
 
 // ───────── 4.9 Drug interaction & allergy check ─────────
@@ -61,7 +63,8 @@ export type DrugCheckRequest = {
 
 export type DrugFinding = {
   id: string;
-  type: 'INTERACTION' | 'ALLERGY' | 'DUPLICATE';
+  /** CAUTION and UNVERIFIED come from the real API (UNVERIFIED = the AI raised it, no reviewed source backs it) */
+  type: 'INTERACTION' | 'ALLERGY' | 'DUPLICATE' | 'CAUTION' | 'UNVERIFIED';
   severity: FindingSeverity;
   medicines: string[];
   /** from the licensed drug database / allergy record, never AI-generated */
@@ -80,6 +83,8 @@ export type DrugCheckResponse = {
   summary: string | null;
   advice: Localized;
   disclaimer: Localized;
+  /** real API: why the AI part did not run (only the allergy and duplicate rules were checked) */
+  aiSkipped?: 'consent' | 'unavailable' | 'declined' | null;
 };
 
 // ───────── 4.10 Medicine guide ─────────
@@ -116,7 +121,9 @@ export type MedicineGuideResponse = {
   message: Localized | null;
   language: 'bn' | 'en';
   guide: MedicineGuide | null;
-  source: { name: string; reviewedAt: string; version: number } | null;
+  source: { name: string; reviewedAt: string | null; version: number | null } | null;
+  /** real API: why there is no guide (consent, unavailable, no reviewed source) */
+  unavailableReason?: string | null;
   disclaimer: Localized;
 };
 
@@ -205,6 +212,8 @@ export type MatchedDoctor = {
 
 export type MatchResponse = {
   specialty: (Specialty & { source: 'REQUEST' | 'AI' }) | null;
+  /** real API: the symptoms sounded like an emergency, so no doctor list */
+  emergency?: EmergencyGuidance | null;
   results: MatchedDoctor[];
 };
 
