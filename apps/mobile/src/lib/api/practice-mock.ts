@@ -17,6 +17,8 @@ import type {
   Availability,
   CompleteRequest,
   CreateTimeOffRequest,
+  CredentialDocument,
+  CredentialMime,
   DoctorAppointment,
   DoctorIntake,
   MyDoctorProfile,
@@ -26,6 +28,7 @@ import type {
   PrescriptionBody,
   SetAvailabilityRequest,
   SpecialtyRef,
+  StartCredentialUploadResponse,
   TimeOff,
   UpdateDoctorRequest,
   UpdateSummaryRequest,
@@ -79,7 +82,15 @@ function demoProfile(): MyDoctorProfile {
     registrationNumber: 'A-54321',
     verificationStatus: 'APPROVED',
     autoConfirmBookings: false,
-    latestVerification: { status: 'APPROVED', reviewNotes: null, reviewedAt: iso(Date.now() - 40 * DAY), createdAt: iso(Date.now() - 42 * DAY) },
+    latestVerification: {
+      status: 'APPROVED',
+      reviewNotes: null,
+      reviewedAt: iso(Date.now() - 40 * DAY),
+      createdAt: iso(Date.now() - 42 * DAY),
+      documentStatus: 'AVAILABLE',
+      documentMimeType: 'image/jpeg',
+      documentUploadedAt: iso(Date.now() - 42 * DAY),
+    },
   };
 }
 
@@ -156,6 +167,51 @@ export async function apply(body: ApplyRequest): Promise<MyDoctorProfile> {
     latestVerification: { status: 'PENDING', reviewNotes: null, reviewedAt: null, createdAt: iso(Date.now()) },
   } satisfies Partial<MyDoctorProfile>);
   return clone(p);
+}
+
+// Certificate upload: start → file to storage → complete (backend credential.service).
+
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+/** the file the demo "storage" received for each phone, by size */
+const stored = new Map<string, number>();
+
+function pendingVerification() {
+  const p = me();
+  if (p.verificationStatus !== 'PENDING' || !p.latestVerification) {
+    throw conflict('NO_PENDING_APPLICATION', 'There is no application under review');
+  }
+  return p.latestVerification;
+}
+
+export async function startCredentialUpload(body: { mimeType: CredentialMime; sizeBytes: number }): Promise<StartCredentialUploadResponse> {
+  await wait(300);
+  const v = pendingVerification();
+  if (!['application/pdf', 'image/jpeg', 'image/png'].includes(body.mimeType)) throw new ApiError(400, 'VALIDATION_ERROR', 'Use a PDF, JPG or PNG file');
+  if (body.sizeBytes > MAX_UPLOAD_BYTES) throw new ApiError(413, 'PAYLOAD_TOO_LARGE', 'Files must be 10 MB or smaller');
+  stored.delete(key());
+  Object.assign(v, { documentStatus: 'PENDING_UPLOAD', documentMimeType: body.mimeType, documentUploadedAt: null });
+  return {
+    verificationId: 'ver_demo',
+    upload: { method: 'POST', url: 'mock://storage', fields: {}, fileField: 'file', maxBytes: MAX_UPLOAD_BYTES, expiresAt: iso(Date.now() + HOUR) },
+  };
+}
+
+/** Demo stand-in for the storage upload (the real app posts the file to upload.url). */
+export async function receiveFile(sizeBytes: number) {
+  await wait(800);
+  if (sizeBytes > MAX_UPLOAD_BYTES) throw new ApiError(413, 'PAYLOAD_TOO_LARGE', 'File is too large');
+  stored.set(key(), sizeBytes);
+}
+
+export async function completeCredentialUpload(): Promise<CredentialDocument> {
+  await wait(500);
+  const v = pendingVerification();
+  const view = () => ({ verificationId: 'ver_demo', documentStatus: v.documentStatus ?? null, mimeType: v.documentMimeType ?? null, uploadedAt: v.documentUploadedAt ?? null });
+  if (v.documentStatus === 'AVAILABLE') return view();
+  if (v.documentStatus !== 'PENDING_UPLOAD') throw conflict('UPLOAD_NOT_STARTED', 'Start the upload first');
+  if (!stored.has(key())) throw conflict('UPLOAD_NOT_FOUND', 'The file has not been uploaded yet');
+  Object.assign(v, { documentStatus: 'AVAILABLE', documentUploadedAt: iso(Date.now()) });
+  return view();
 }
 
 /** Demo only: what an admin's decision looks like on the doctor's side. Not a backend endpoint. */

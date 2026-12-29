@@ -25,7 +25,40 @@ export type MyDoctorProfile = {
   verificationStatus: VerificationStatus;
   /** false = every booking waits for the doctor to confirm it */
   autoConfirmBookings: boolean;
-  latestVerification: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; reviewNotes: string | null; reviewedAt: string | null; createdAt: string } | null;
+  latestVerification: {
+    status: 'PENDING' | 'APPROVED' | 'REJECTED';
+    reviewNotes: string | null;
+    reviewedAt: string | null;
+    createdAt: string;
+    /** Certificate for this application. null = none uploaded yet. */
+    documentStatus?: CredentialDocumentStatus | null;
+    documentMimeType?: string | null;
+    documentUploadedAt?: string | null;
+  } | null;
+};
+
+/** PENDING_UPLOAD = started but the file never arrived; REJECTED = failed the file check. */
+export type CredentialDocumentStatus = 'PENDING_UPLOAD' | 'AVAILABLE' | 'REJECTED';
+export type CredentialMime = 'application/pdf' | 'image/jpeg' | 'image/png';
+
+/** Where to send the file (multipart POST straight to storage). */
+export type UploadInstructions = {
+  method: 'POST';
+  url: string;
+  fields: Record<string, string>;
+  fileField: 'file';
+  maxBytes: number;
+  expiresAt: string;
+};
+
+/** POST /doctors/me/credential-document */
+export type StartCredentialUploadResponse = { verificationId: string; upload: UploadInstructions };
+/** POST /doctors/me/credential-document/complete */
+export type CredentialDocument = {
+  verificationId: string;
+  documentStatus: CredentialDocumentStatus | null;
+  mimeType: string | null;
+  uploadedAt: string | null;
 };
 
 /** POST /doctors/apply */

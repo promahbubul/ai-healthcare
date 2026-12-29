@@ -7,6 +7,8 @@ import { apiRequest, USE_MOCK_API } from './client';
 import * as mock from './practice-mock';
 import type {
   ApplyRequest,
+  CredentialDocument,
+  CredentialMime,
   AppointmentScope,
   Availability,
   CompleteRequest,
@@ -20,6 +22,7 @@ import type {
   PrescriptionBody,
   SetAvailabilityRequest,
   SpecialtyRef,
+  StartCredentialUploadResponse,
   TimeOff,
   UpdateDoctorRequest,
   UpdateSummaryRequest,
@@ -36,6 +39,12 @@ export const practiceApi = {
   updateMe: (body: UpdateDoctorRequest): Promise<MyDoctorProfile> =>
     real ? apiRequest('PATCH', '/doctors/me', body) : mock.updateMyProfile(body),
   apply: (body: ApplyRequest): Promise<MyDoctorProfile> => (real ? apiRequest('POST', '/doctors/apply', body) : mock.apply(body)),
+  /** Step 1 of the certificate upload: only while the application is PENDING. */
+  startCredentialUpload: (body: { mimeType: CredentialMime; sizeBytes: number }): Promise<StartCredentialUploadResponse> =>
+    real ? apiRequest('POST', '/doctors/me/credential-document', body) : mock.startCredentialUpload(body),
+  /** Step 3, after the file is in storage: the server checks the file. */
+  completeCredentialUpload: (): Promise<CredentialDocument> =>
+    real ? apiRequest('POST', '/doctors/me/credential-document/complete') : mock.completeCredentialUpload(),
   specialties: (): Promise<SpecialtyRef[]> =>
     real ? apiRequest('GET', '/specialties') : Promise.resolve(mock.SPECIALTIES.map((s) => ({ ...s }))),
 
