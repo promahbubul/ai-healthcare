@@ -12,6 +12,7 @@ import { isNotFound } from '@/lib/api/client';
 import { practiceApi } from '@/lib/api/practice';
 import type { ApptAction, DoctorAppointment, DoctorIntake } from '@/lib/api/practice-types';
 import { formatTime } from '@/lib/appointments-store';
+import { VideoCallCard } from '@/components/practice/video-call-card';
 import { APPT_STATUS, patientLine, typeIcon, typeLabel, useOnFocus, whenLabel } from '@/lib/practice';
 import { useRequest } from '@/lib/use-request';
 import { radius, spacing } from '@/theme';
@@ -120,6 +121,8 @@ export default function ConsultationScreen() {
           </Button>
         </Card.Content>
       </Card>
+
+      {a.type === 'ONLINE' ? <VideoCallCard key={a.status} appointment={a} onError={setSnack} /> : null}
 
       {/* what can be done now (only what the backend allows) */}
       {simple.length || can('complete') || can('cancel') ? (

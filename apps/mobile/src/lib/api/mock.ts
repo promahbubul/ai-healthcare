@@ -37,6 +37,8 @@ import type {
   TriageRequest,
   TriageResponse,
   Urgency,
+  VideoJoin,
+  VideoState,
 } from './types';
 
 const wait = (ms = 700) => new Promise((r) => setTimeout(r, ms));
@@ -597,4 +599,76 @@ export async function replyToTicket(id: string, body: string): Promise<SupportTi
     t.resolvedAt = null;
   }
   return structuredClone(t);
+}
+
+// ───────── Video visits ─────────
+// Demo: the doctor "opens" the call 10 minutes before the start, as a real doctor would.
+
+const VIDEO_OPENS_MIN = 15;
+const DOCTOR_OPENS_MIN = 10;
+const VISIT_MINUTES = 30;
+
+function videoAppointment(id: string) {
+  const a = appointmentsStore.get().appointments.find((x) => x.id === id);
+  if (!a) throw new ApiError(404, 'NOT_FOUND', 'Appointment not found');
+  return a;
+}
+
+function videoView(id: string): VideoState {
+  const a = videoAppointment(id);
+  const start = new Date(a.startsAt).getTime();
+  const now = Date.now();
+  const over = a.status === 'cancelled' || a.status === 'completed' || now >= start + VISIT_MINUTES * 60_000;
+  const ready = a.type === 'video' && !over && now >= start - DOCTOR_OPENS_MIN * 60_000;
+  const blockedBy: VideoState['blockedBy'] =
+    a.type !== 'video' ? 'NOT_ONLINE' : over ? 'VISIT_ENDED' : a.status === 'requested' ? 'NOT_CONFIRMED' : ready ? null : 'CALL_NOT_OPEN';
+  return {
+    appointmentId: a.id,
+    online: a.type === 'video',
+    ready,
+    opensAt: new Date(start - VIDEO_OPENS_MIN * 60_000).toISOString(),
+    blockedBy,
+    email: a.videoEmail ?? null,
+  };
+}
+
+export async function getVideo(appointmentId: string): Promise<VideoState> {
+  await wait(250);
+  return videoView(appointmentId);
+}
+
+const BLOCK_MESSAGES: Record<NonNullable<VideoState['blockedBy']>, string> = {
+  NOT_ONLINE: 'This is an in-person visit',
+  NOT_CONFIRMED: 'The doctor has not confirmed this appointment yet',
+  VISIT_ENDED: 'This visit is over',
+  TOO_EARLY: 'The call has not opened yet',
+  CALL_NOT_OPEN: 'The doctor has not opened the call yet. You will get a notification.',
+};
+
+export async function joinVideo(appointmentId: string): Promise<VideoJoin> {
+  await wait(500);
+  const v = videoView(appointmentId);
+  if (v.blockedBy) throw new ApiError(409, v.blockedBy, BLOCK_MESSAGES[v.blockedBy]);
+  return { joinUrl: demoMeetUrl(appointmentId), email: v.email ?? '' };
+}
+
+export async function setVideoEmail(appointmentId: string, email: string): Promise<VideoState> {
+  await wait(400);
+  const a = videoAppointment(appointmentId);
+  if (a.type !== 'video') throw new ApiError(409, 'NOT_ONLINE', 'This is an in-person visit');
+  if (a.status === 'cancelled' || a.status === 'completed') throw new ApiError(409, 'VISIT_ENDED', 'This visit is over');
+  appointmentsStore.setVideoEmail(a.id, email.trim().toLowerCase());
+  return videoView(a.id);
+}
+
+/** a stable, Meet-shaped link per appointment (not a real meeting) */
+export function demoMeetUrl(seed: string) {
+  let h = 2166136261;
+  const letters: string[] = [];
+  for (let i = 0; i < 10; i++) {
+    for (const c of seed + i) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+    letters.push(String.fromCharCode(97 + (h % 26)));
+  }
+  const code = letters.join('');
+  return `https://meet.google.com/${code.slice(0, 3)}-${code.slice(3, 7)}-${code.slice(7)}`;
 }

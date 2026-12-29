@@ -7,6 +7,8 @@ import { JOIN_OPENS_MIN } from '@/components/appointment-card';
 import { Icon, type IconName } from '@/components/icon';
 import { StatusPill, type Tone } from '@/components/status-pill';
 import { Group, SubScreen } from '@/components/sub-screen';
+import { useVideoJoin } from '@/components/video/use-video-join';
+import { VideoEmailDialog } from '@/components/video/video-email';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import {
   appointmentsStore,
@@ -18,6 +20,8 @@ import {
   useAppointments,
   type Appointment,
 } from '@/lib/appointments-store';
+import { api } from '@/lib/api/endpoints';
+import { errorMessage } from '@/lib/api/client';
 import { doctors } from '@/lib/mock-data';
 import { radius, spacing } from '@/theme';
 
@@ -37,6 +41,10 @@ export default function AppointmentDetailsScreen() {
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState('');
   const [snack, setSnack] = useState<string | null>(null);
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const call = useVideoJoin(setSnack);
 
   if (!appointment || !doctor) {
     return (
@@ -66,6 +74,22 @@ export default function AppointmentDetailsScreen() {
     setSnack(err ?? 'Appointment cancelled. The slot is free for others now.');
   };
 
+  const saveEmail = async (email: string) => {
+    setEmailBusy(true);
+    setEmailError(null);
+    try {
+      await api.setVideoEmail(appointment.id, email);
+      // keep the local list in step (the demo server already updated it)
+      appointmentsStore.setVideoEmail(appointment.id, email);
+      setEmailOpen(false);
+      setSnack('Saved. Only this Google account is invited now.');
+    } catch (e) {
+      setEmailError(errorMessage(e));
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
   const saveNote = () => {
     appointmentsStore.updateReason(appointment.id, note);
     setNoteOpen(false);
@@ -85,8 +109,13 @@ export default function AppointmentDetailsScreen() {
             Book again
           </Button>
         ) : video ? (
-          <Button mode="contained" icon={canJoin ? 'video' : 'clock-time-four-outline'} disabled={!canJoin}>
-            {canJoin ? 'Join call' : `Join opens at ${formatTime(new Date(joinOpensAt).toISOString())}`}
+          <Button
+            mode="contained"
+            icon={canJoin ? 'video' : 'clock-time-four-outline'}
+            disabled={!canJoin || call.busy}
+            loading={call.busy}
+            onPress={() => void call.join(() => api.joinVideo(appointment.id))}>
+            {canJoin ? 'Join video call' : `Join opens at ${formatTime(new Date(joinOpensAt).toISOString())}`}
           </Button>
         ) : (
           <Button mode="contained" icon="map-marker-outline" onPress={() => setSnack(`${doctor.hospital}: maps open in the full app`)}>
@@ -219,6 +248,24 @@ export default function AppointmentDetailsScreen() {
 
       {video && phase !== 'cancelled' && phase !== 'completed' ? (
         <Group label="Before the video call">
+          <List.Item
+            title={appointment.videoEmail ?? 'No email yet'}
+            titleStyle={appointment.videoEmail ? styles.bold : { color: colors.error }}
+            description="Google Meet: only this account can join. Sign in with it on your phone."
+            descriptionNumberOfLines={2}
+            left={(p) => <List.Icon {...p} icon="google" color={colors.primary} />}
+            right={() => (
+              <Button
+                compact
+                onPress={() => {
+                  setEmailError(null);
+                  setEmailOpen(true);
+                }}>
+                {appointment.videoEmail ? 'Change' : 'Add'}
+              </Button>
+            )}
+          />
+          <Divider />
           <View style={styles.tips}>
             <Tip icon="wifi" text="Use a stable internet connection, Wi-Fi if possible." />
             <Tip icon="volume-high" text="Sit in a quiet, well-lit place and allow camera and microphone access." />
@@ -258,6 +305,18 @@ export default function AppointmentDetailsScreen() {
         </View>
       ) : null}
 
+      {call.dialog}
+      <VideoEmailDialog
+        visible={emailOpen}
+        title="Google account for the call"
+        initial={appointment.videoEmail ?? appointmentsStore.lastVideoEmail()}
+        confirmLabel="Save"
+        who="you"
+        busy={emailBusy}
+        error={emailError}
+        onDismiss={() => setEmailOpen(false)}
+        onSubmit={(e) => void saveEmail(e)}
+      />
       <Portal>
         <Dialog visible={cancelOpen} onDismiss={() => setCancelOpen(false)}>
           <Dialog.Icon icon="calendar-remove-outline" color={colors.error} />

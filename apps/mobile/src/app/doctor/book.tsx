@@ -5,6 +5,7 @@ import { Avatar, Button, Chip, HelperText, SegmentedButtons, Text, TextInput } f
 
 import { Icon } from '@/components/icon';
 import { Group, SubScreen } from '@/components/sub-screen';
+import { VideoEmailField } from '@/components/video/video-email';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import {
   appointmentsStore,
@@ -22,6 +23,7 @@ import {
   type Slot,
 } from '@/lib/appointments-store';
 import { doctors, familyMembers, patient } from '@/lib/mock-data';
+import { normalizeEmail, videoEmailError } from '@/lib/video';
 import { radius, spacing } from '@/theme';
 
 const REASON_MAX = 300;
@@ -39,6 +41,8 @@ export default function BookScreen() {
   const [type, setType] = useState<ConsultationType>(original?.type ?? (doctor?.video ? 'video' : 'in_person'));
   const [forWhom, setForWhom] = useState('self');
   const [reason, setReason] = useState('');
+  const [videoEmail, setVideoEmail] = useState(() => original?.videoEmail ?? appointmentsStore.lastVideoEmail());
+  const [emailTried, setEmailTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [snack, setSnack] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -115,8 +119,14 @@ export default function BookScreen() {
       setError('Pick a time slot first.');
       return;
     }
+    const email = type === 'video' ? normalizeEmail(videoEmail) : undefined;
+    if (type === 'video' && videoEmailError(videoEmail)) {
+      setEmailTried(true);
+      setSnack('Add the Google account email for the video call (step 1).');
+      return;
+    }
     if (original) {
-      const moved = appointmentsStore.reschedule(original.id, selectedId, type);
+      const moved = appointmentsStore.reschedule(original.id, selectedId, type, email);
       if (typeof moved === 'string') setError(moved);
       else router.back();
       return;
@@ -128,6 +138,7 @@ export default function BookScreen() {
       type,
       reason,
       patientName: member ? member.name : patient.fullName,
+      videoEmail: email,
     });
     if (typeof result === 'string') {
       setError(result);
@@ -213,6 +224,14 @@ export default function BookScreen() {
           <HelperText type="info" style={styles.helper}>
             This doctor sees patients in person only.
           </HelperText>
+        ) : null}
+        {type === 'video' ? (
+          <View style={styles.videoEmail}>
+            <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
+              The call is on Google Meet. We invite only this email, so no one else can join.
+            </Text>
+            <VideoEmailField value={videoEmail} onChange={setVideoEmail} showError={emailTried} />
+          </View>
         ) : null}
       </Step>
 
@@ -402,6 +421,7 @@ const styles = StyleSheet.create({
   stepHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   stepNum: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   helper: { paddingHorizontal: 0, marginTop: -spacing.sm },
+  videoEmail: { gap: spacing.sm },
   right: { textAlign: 'right' },
   bleed: { marginHorizontal: -spacing.lg },
   days: { gap: spacing.sm, paddingHorizontal: spacing.lg },

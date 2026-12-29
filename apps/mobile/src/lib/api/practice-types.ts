@@ -1,3 +1,6 @@
+import type { VideoJoin, VideoState } from './types';
+
+export type { VideoJoin, VideoState };
 /**
  * Doctor-side API shapes. Copied from the backend (ai-healthcare-backend):
  * doctor.service getMyDoctorProfile, appointment.service toView,
@@ -126,6 +129,8 @@ export type DoctorAppointment = {
   } | null;
   /** only the buttons that will work right now */
   allowedActions: ApptAction[];
+  /** online visits: whether the call is open (GET /appointments/:id/video for details) */
+  video?: { ready: boolean } | null;
 };
 
 export type AppointmentScope = 'upcoming' | 'past' | 'all';

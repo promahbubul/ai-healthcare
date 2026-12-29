@@ -26,6 +26,8 @@ import type {
   SubmitIntakeResponse,
   TriageRequest,
   TriageResponse,
+  VideoJoin,
+  VideoState,
 } from './types';
 
 const enc = encodeURIComponent;
@@ -82,4 +84,13 @@ export const api = {
     USE_MOCK_API ? mock.createTicket(body) : apiRequest('POST', '/support/tickets', body),
   replyToTicket: (id: string, body: string): Promise<SupportTicketDetail> =>
     USE_MOCK_API ? mock.replyToTicket(id, body) : apiRequest('POST', `/support/tickets/${enc(id)}/messages`, { body }),
+
+  // video visits
+  videoState: (appointmentId: string): Promise<VideoState> =>
+    USE_MOCK_API ? mock.getVideo(appointmentId) : apiRequest('GET', `/appointments/${enc(appointmentId)}/video`),
+  /** the link, once the doctor has opened the call */
+  joinVideo: (appointmentId: string): Promise<VideoJoin> =>
+    USE_MOCK_API ? mock.joinVideo(appointmentId) : apiRequest('POST', `/appointments/${enc(appointmentId)}/video/join`),
+  setVideoEmail: (appointmentId: string, email: string): Promise<VideoState> =>
+    USE_MOCK_API ? mock.setVideoEmail(appointmentId, email) : apiRequest('PUT', `/appointments/${enc(appointmentId)}/video/email`, { email }),
 };

@@ -27,6 +27,8 @@ import type {
   UpdateDoctorRequest,
   UpdateSummaryRequest,
   VisitSummary,
+  VideoJoin,
+  VideoState,
 } from './practice-types';
 import type { Paginated } from './types';
 
@@ -57,6 +59,13 @@ export const practiceApi = {
     real ? apiRequest('POST', '/doctors/me/time-off', body) : mock.addTimeOff(body),
   removeTimeOff: (id: string): Promise<void> =>
     real ? apiRequest('DELETE', `/doctors/me/time-off/${enc(id)}`) : mock.removeTimeOff(id),
+
+  // video visits (Google Meet)
+  videoState: (appointmentId: string): Promise<VideoState> =>
+    real ? apiRequest('GET', `/appointments/${enc(appointmentId)}/video`) : mock.getVideo(appointmentId),
+  /** opens the call: the first time this creates the Meet and invites the doctor and the patient */
+  joinVideo: (appointmentId: string, email?: string): Promise<VideoJoin> =>
+    real ? apiRequest('POST', `/appointments/${enc(appointmentId)}/video/join`, email ? { email } : {}) : mock.joinVideo(appointmentId, email),
 
   // appointments
   appointments: (q: { date?: string; scope?: AppointmentScope } = {}): Promise<Paginated<DoctorAppointment>> =>

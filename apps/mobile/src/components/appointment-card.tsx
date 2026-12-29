@@ -4,7 +4,9 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Avatar, Button, Text } from 'react-native-paper';
 
 import { Icon, type IconName } from '@/components/icon';
+import { useVideoJoin } from '@/components/video/use-video-join';
 import { useAppTheme } from '@/hooks/use-app-theme';
+import { api } from '@/lib/api/endpoints';
 import { formatTime, relativeDay, type Appointment } from '@/lib/appointments-store';
 import { doctors, patient } from '@/lib/mock-data';
 import { radius, spacing } from '@/theme';
@@ -17,6 +19,8 @@ export function AppointmentCard({ appointment }: { appointment: Appointment }) {
   const { colors } = useAppTheme();
   const doctor = doctors.find((d) => d.id === appointment.doctorId);
   const now = useNow();
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const call = useVideoJoin(setJoinError);
   if (!doctor) return null;
 
   const video = appointment.type === 'video';
@@ -50,7 +54,18 @@ export function AppointmentCard({ appointment }: { appointment: Appointment }) {
 
       <View style={styles.actions}>
         {canJoin ? (
-          <Button mode="contained" buttonColor={colors.onPrimary} textColor={colors.primary} icon="video" style={styles.flex}>
+          <Button
+            mode="contained"
+            buttonColor={colors.onPrimary}
+            textColor={colors.primary}
+            icon="video"
+            style={styles.flex}
+            loading={call.busy}
+            disabled={call.busy}
+            onPress={() => {
+              setJoinError(null);
+              void call.join(() => api.joinVideo(appointment.id));
+            }}>
             Join call
           </Button>
         ) : video ? (
@@ -72,6 +87,17 @@ export function AppointmentCard({ appointment }: { appointment: Appointment }) {
           Details
         </Button>
       </View>
+      {joinError ? (
+        <Text variant="bodySmall" style={[styles.caption, { color: colors.onPrimary }]} accessibilityLiveRegion="polite">
+          {joinError}
+        </Text>
+      ) : null}
+      {video && appointment.videoEmail ? (
+        <Text variant="labelSmall" style={[styles.caption, { color: colors.onPrimary }]} numberOfLines={1}>
+          Google Meet · join as {appointment.videoEmail}
+        </Text>
+      ) : null}
+      {call.dialog}
       {!video ? (
         <Text variant="labelSmall" style={[styles.caption, { color: colors.onPrimary }]} numberOfLines={1}>
           {doctor.hospital} · arrive 15 minutes early

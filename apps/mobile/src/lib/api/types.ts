@@ -263,3 +263,24 @@ export type CreateTicketRequest = {
 };
 
 export type Paginated<T> = { items: T[]; meta: { page: number; pageSize: number; total: number; totalPages: number } };
+
+// ───────── Video visits (Google Meet) ─────────
+
+/** why joining is not possible now */
+export type VideoBlock = 'NOT_ONLINE' | 'NOT_CONFIRMED' | 'VISIT_ENDED' | 'TOO_EARLY' | 'CALL_NOT_OPEN';
+
+/** GET /appointments/:id/video — each side sees its own email only */
+export type VideoState = {
+  appointmentId: string;
+  online: boolean;
+  /** the doctor has opened the call */
+  ready: boolean;
+  opensAt: string;
+  blockedBy: VideoBlock | null;
+  email: string | null;
+  /** doctor side only */
+  patientEmailGiven?: boolean;
+};
+
+/** POST /appointments/:id/video/join */
+export type VideoJoin = { joinUrl: string; email: string };

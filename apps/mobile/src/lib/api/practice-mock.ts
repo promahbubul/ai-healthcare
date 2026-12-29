@@ -10,6 +10,7 @@
 import { authStore } from '@/lib/auth-store';
 
 import { ApiError } from './client';
+import { demoMeetUrl } from './mock';
 import type {
   ApplyRequest,
   ApptAction,
@@ -33,6 +34,8 @@ import type {
   UpdateDoctorRequest,
   UpdateSummaryRequest,
   VisitSummary,
+  VideoJoin,
+  VideoState,
 } from './practice-types';
 import type { Paginated } from './types';
 
@@ -416,6 +419,74 @@ appointments[6].consultation!.notes.push({
   createdAt: rec(2),
 });
 
+// ───────── video visits (port of backend video.service / video.rules) ─────────
+
+/** Google account each demo patient booked with */
+const PATIENT_EMAILS: Record<string, string> = {
+  pt_1: 'rahima.begum@gmail.com',
+  pt_2: 'karim.uddin@gmail.com',
+  pt_3: 'nusrat.jahan@gmail.com',
+  pt_4: 'abdul.malek@gmail.com',
+};
+const videos = new Map<string, { patientEmail: string; doctorEmail: string | null; joinUrl: string | null }>();
+for (const a of appointments) {
+  if (a.type === 'ONLINE') videos.set(a.id, { patientEmail: PATIENT_EMAILS[a.patientId], doctorEmail: null, joinUrl: null });
+}
+/** the doctor's account has no email (signed up by phone): asked on first join, then reused */
+const doctorEmails = new Map<string, string>();
+
+const CALL_STATUSES: ApptStatus[] = ['CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS'];
+
+function videoDenial(a: Appt): VideoState['blockedBy'] {
+  if (a.type !== 'ONLINE') return 'NOT_ONLINE';
+  if (a.status === 'REQUESTED') return 'NOT_CONFIRMED';
+  if (!CALL_STATUSES.includes(a.status)) return 'VISIT_ENDED';
+  if (Date.now() < new Date(a.startsAt).getTime() - START_EARLY_MINUTES * MIN) return 'TOO_EARLY';
+  return null;
+}
+
+const VIDEO_MESSAGES: Record<NonNullable<VideoState['blockedBy']>, string> = {
+  NOT_ONLINE: 'This is an in-person visit',
+  NOT_CONFIRMED: 'Confirm the appointment first',
+  VISIT_ENDED: 'This visit is over',
+  TOO_EARLY: `The call opens ${START_EARLY_MINUTES} minutes before the visit`,
+  CALL_NOT_OPEN: 'The doctor has not opened the call yet',
+};
+
+function videoView(a: Appt): VideoState {
+  const v = videos.get(a.id);
+  return {
+    appointmentId: a.id,
+    online: a.type === 'ONLINE',
+    ready: !!v?.joinUrl,
+    opensAt: iso(new Date(a.startsAt).getTime() - START_EARLY_MINUTES * MIN),
+    blockedBy: videoDenial(a),
+    email: v?.doctorEmail ?? doctorEmails.get(me().id) ?? null,
+    patientEmailGiven: !!v?.patientEmail,
+  };
+}
+
+export async function getVideo(appointmentId: string): Promise<VideoState> {
+  await wait(250);
+  return videoView(apptOrThrow(appointmentId));
+}
+
+export async function joinVideo(appointmentId: string, email?: string): Promise<VideoJoin> {
+  await wait(700);
+  const a = apptOrThrow(appointmentId);
+  const denial = videoDenial(a);
+  if (denial) throw conflict(denial, VIDEO_MESSAGES[denial]);
+  const v = videos.get(a.id);
+  if (!v) throw conflict('PATIENT_EMAIL_MISSING', 'The patient has not given an email for the video call yet');
+  const doctorEmail = email?.trim().toLowerCase() || v.doctorEmail || doctorEmails.get(me().id);
+  if (!doctorEmail) throw new ApiError(400, 'VALIDATION_ERROR', 'Give the Google account email you will join with');
+  if (doctorEmail === v.patientEmail) throw new ApiError(400, 'VALIDATION_ERROR', 'Use your own Google account, not the patient’s');
+  v.doctorEmail = doctorEmail;
+  doctorEmails.set(me().id, doctorEmail);
+  v.joinUrl ??= demoMeetUrl(a.id);
+  return { joinUrl: v.joinUrl, email: doctorEmail };
+}
+
 // ───────── state machine (port of backend appointment.rules.ts, doctor side) ─────────
 
 function allowed(a: Appt, now = Date.now()): ApptAction[] {
@@ -445,6 +516,7 @@ function view(a: Appt): DoctorAppointment {
       ? { ...a.consultation, prescriptions: prescriptions.filter((r) => r.appointmentId === a.id).map((r) => ({ id: r.id, status: r.status, issuedAt: r.issuedAt })) }
       : null,
     allowedActions: allowed(a),
+    video: a.type === 'ONLINE' ? { ready: !!videos.get(a.id)?.joinUrl } : null,
   });
 }
 

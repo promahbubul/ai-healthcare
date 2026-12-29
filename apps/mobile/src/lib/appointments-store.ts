@@ -34,6 +34,8 @@ export type Appointment = {
   cancelReason?: string;
   /** start time before the latest reschedule */
   rescheduledFrom?: string;
+  /** video visits: the Google account invited to the Meet (only this one can join) */
+  videoEmail?: string;
 };
 
 export type Hold = { slotId: string; expiresAt: number };
@@ -70,6 +72,7 @@ function hash(text: string) {
 }
 
 const booked = new Set<string>();
+let lastVideoEmail = 'rakib.ahmed@gmail.com';
 let appointments: Appointment[] = [seedAppointment(), seedPastAppointment()];
 
 /** demo: a completed in-person visit 5 days ago, for the after-visit summary and review screens */
@@ -110,6 +113,7 @@ function seedAppointment(): Appointment {
     fee: feeFor(doctor, 'video'),
     status: 'confirmed',
     createdAt: now.toISOString(),
+    videoEmail: 'rakib.ahmed@gmail.com',
   };
 }
 let hold = null as Hold | null;
@@ -204,7 +208,10 @@ export const appointmentsStore = {
     type: ConsultationType;
     reason: string;
     patientName: string;
+    /** required for video */
+    videoEmail?: string;
   }): Appointment | string => {
+    if (input.type === 'video' && !input.videoEmail) return 'Add the Google account email for the video call.';
     const err = checkHold(input.slotId);
     if (err) return err;
     const doctor = doctors.find((d) => d.id === input.doctorId);
@@ -222,7 +229,9 @@ export const appointmentsStore = {
       fee: feeFor(doctor, input.type),
       status: 'confirmed',
       createdAt: new Date().toISOString(),
+      ...(input.type === 'video' ? { videoEmail: input.videoEmail } : {}),
     };
+    if (input.videoEmail) lastVideoEmail = input.videoEmail;
     booked.add(slot.id);
     appointments = [appointment, ...appointments];
     hold = null;
@@ -230,9 +239,11 @@ export const appointmentsStore = {
     return appointment;
   },
   /** move a confirmed appointment to the held slot (same doctor). Returns the updated appointment, or an error. */
-  reschedule: (id: string, slotId: string, type: ConsultationType): Appointment | string => {
+  reschedule: (id: string, slotId: string, type: ConsultationType, videoEmail?: string): Appointment | string => {
     const current = appointments.find((a) => a.id === id);
     if (!current || !canChange(current)) return `Changes are only possible up to ${CHANGE_CUTOFF_HOURS} hours before the appointment.`;
+    const email = videoEmail ?? current.videoEmail;
+    if (type === 'video' && !email) return 'Add the Google account email for the video call.';
     const err = checkHold(slotId);
     if (err) return err;
     const doctor = doctors.find((d) => d.id === current.doctorId)!;
@@ -247,7 +258,9 @@ export const appointmentsStore = {
       type,
       fee: feeFor(doctor, type),
       rescheduledFrom: current.startsAt,
+      videoEmail: type === 'video' ? email : undefined,
     };
+    if (videoEmail) lastVideoEmail = videoEmail;
     replace(id, () => updated);
     return updated;
   },
@@ -259,6 +272,13 @@ export const appointmentsStore = {
     replace(id, (a) => ({ ...a, status: 'cancelled', cancelledAt: new Date().toISOString(), cancelReason: reason }));
     return null;
   },
+  /** the Google account for the video call; the old one loses access */
+  setVideoEmail: (id: string, email: string) => {
+    lastVideoEmail = email;
+    replace(id, (a) => ({ ...a, videoEmail: email }));
+  },
+  /** prefill for the next video booking */
+  lastVideoEmail: () => lastVideoEmail,
   /** pre-consultation note for the doctor */
   updateReason: (id: string, reason: string) => replace(id, (a) => ({ ...a, reason: reason.trim() })),
 };
