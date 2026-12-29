@@ -167,8 +167,15 @@ export default function LoginScreen() {
         </View>
 
         <Text variant="bodySmall" style={[styles.center, { color: colors.onSurfaceVariant }]}>
-          By continuing you agree to our <Text style={{ color: colors.primary }}>Terms</Text> and{' '}
-          <Text style={{ color: colors.primary }}>Privacy Policy</Text>.
+          By continuing you agree to our{' '}
+          <Text style={{ color: colors.primary, textDecorationLine: 'underline' }} accessibilityRole="link" onPress={() => router.push('/legal/terms')}>
+            Terms
+          </Text>{' '}
+          and{' '}
+          <Text style={{ color: colors.primary, textDecorationLine: 'underline' }} accessibilityRole="link" onPress={() => router.push('/legal/privacy')}>
+            Privacy Policy
+          </Text>
+          .
         </Text>
         <Text variant="labelSmall" style={[styles.center, { color: colors.onSurfaceVariant }]}>
           Language: {languageNames[language]}

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 import { demoReadings, newReadingId, readingsOf, type NewReading, type Reading } from '@/lib/health';
+import { TERMS_VERSION } from '@/lib/legal';
 import { patient, todaysMedications, type Medication } from '@/lib/mock-data';
 
 /**
@@ -15,7 +16,7 @@ export const DEMO_DOCTOR_ACCOUNT = { phone: '+8801812345678', password: 'Doctor1
 /** A doctor an admin added in person: signs in with the temporary password and must choose their own, then accept the terms. */
 export const DEMO_WALKIN_DOCTOR = { phone: '+8801612345678', password: 'Temp1234' };
 /** Terms of service and privacy policy version (backend TERMS_VERSION; sent to POST /auth/accept-terms). */
-export const TERMS_VERSION = '2026-12-v1';
+export { TERMS_VERSION };
 
 /** Patient or doctor: decides which tabs the app shows (backend roles PATIENT / DOCTOR). */
 export type Role = 'patient' | 'doctor';

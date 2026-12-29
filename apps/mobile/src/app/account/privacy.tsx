@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Button, Dialog, Divider, List, Portal, Switch, Text, TextInput } from 'react-native-paper';
@@ -58,8 +59,8 @@ export default function PrivacyScreen() {
         <List.Item
           title="Privacy policy"
           left={(p) => <List.Icon {...p} icon="file-document-outline" color={colors.primary} />}
-          right={(p) => <List.Icon {...p} icon="open-in-new" />}
-          onPress={() => setSnack('Opens the privacy policy')}
+          right={(p) => <List.Icon {...p} icon="chevron-right" />}
+          onPress={() => router.push('/legal/privacy')}
         />
       </Group>
 

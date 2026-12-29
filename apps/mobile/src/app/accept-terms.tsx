@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Checkbox, Text } from 'react-native-paper';
@@ -75,7 +76,8 @@ export default function AcceptTermsScreen() {
           </View>
         ))}
         <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>
-          This is a summary. The full Terms of Service and Privacy Policy (version {TERMS_VERSION}) apply.
+          This is a summary. The full Terms of Service and Privacy Policy (version {TERMS_VERSION}) apply: tap their names
+          below to read them.
         </Text>
       </View>
 
@@ -86,8 +88,26 @@ export default function AcceptTermsScreen() {
         accessibilityState={{ checked: agreed }}>
         <Checkbox.Android status={agreed ? 'checked' : 'unchecked'} onPress={() => setAgreed((a) => !a)} />
         <Text variant="bodySmall" style={styles.flex}>
-          I agree to the <Text style={{ color: colors.primary }}>Terms of Service</Text> and{' '}
-          <Text style={{ color: colors.primary }}>Privacy Policy</Text>.
+          I agree to the{' '}
+          <Text
+            style={{ color: colors.primary, textDecorationLine: 'underline' }}
+            accessibilityRole="link"
+            onPress={(e) => {
+              e.stopPropagation();
+              router.push('/legal/terms');
+            }}>
+            Terms of Service
+          </Text>{' '}
+          and the{' '}
+          <Text
+            style={{ color: colors.primary, textDecorationLine: 'underline' }}
+            accessibilityRole="link"
+            onPress={(e) => {
+              e.stopPropagation();
+              router.push('/legal/privacy');
+            }}>
+            Privacy Policy
+          </Text>.
         </Text>
       </Pressable>
 

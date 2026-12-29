@@ -212,9 +212,27 @@ export default function RegisterScreen() {
               accessibilityState={{ checked: agreed }}>
               <Checkbox.Android status={agreed ? 'checked' : 'unchecked'} onPress={() => setAgreed((a) => !a)} />
               <Text variant="bodySmall" style={styles.flex}>
-                I agree to the <Text style={{ color: colors.primary }}>Terms of Service</Text> and{' '}
-                <Text style={{ color: colors.primary }}>Privacy Policy</Text>, and consent to my health data being
-                stored securely to provide care.
+                I agree to the{' '}
+                <Text
+                  style={{ color: colors.primary, textDecorationLine: 'underline' }}
+                  accessibilityRole="link"
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    router.push('/legal/terms');
+                  }}>
+                  Terms of Service
+                </Text>{' '}
+                and the{' '}
+                <Text
+                  style={{ color: colors.primary, textDecorationLine: 'underline' }}
+                  accessibilityRole="link"
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    router.push('/legal/privacy');
+                  }}>
+                  Privacy Policy
+                </Text>, and consent to my health data being stored securely to
+                provide care.
               </Text>
             </Pressable>
             <HelperText type="error" visible={!!(submitted && errors.agreed)} style={styles.helper}>
