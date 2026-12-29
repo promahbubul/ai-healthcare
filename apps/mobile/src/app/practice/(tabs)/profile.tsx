@@ -1,13 +1,12 @@
 import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Avatar, Button, Card, Dialog, Divider, List, Portal, Snackbar, Switch, Text } from 'react-native-paper';
+import { Avatar, Button, Card, Dialog, Divider, List, Portal, Switch, Text } from 'react-native-paper';
 
 import { ErrorNotice, LoadingState } from '@/components/request-state';
 import { Screen } from '@/components/screen';
 import { StatusPill } from '@/components/status-pill';
 import { useAppTheme } from '@/hooks/use-app-theme';
-import { practiceApi } from '@/lib/api/practice';
 import { authStore } from '@/lib/auth-store';
 import { useMyPractice, VERIFICATION } from '@/lib/practice';
 import { spacing } from '@/theme';
@@ -18,23 +17,8 @@ export default function PracticeProfileScreen() {
   const { scheme, toggle } = useThemeMode();
   const profile = useMyPractice();
   const [logoutOpen, setLogoutOpen] = useState(false);
-  const [snack, setSnack] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
   const p = profile.data;
   const go = (href: string) => router.push(href as Href);
-
-  const setAutoConfirm = async (value: boolean) => {
-    if (!p) return;
-    setSaving(true);
-    try {
-      profile.setData(await practiceApi.updateMe({ autoConfirmBookings: value }));
-      setSnack(value ? 'New bookings are confirmed automatically' : 'You will confirm each booking yourself');
-    } catch {
-      setSnack('Could not save. Please try again.');
-    } finally {
-      setSaving(false);
-    }
-  };
 
   return (
     <>
@@ -92,11 +76,12 @@ export default function PracticeProfileScreen() {
                 onPress={() => go('/practice/verification')}
               />
               <Divider />
+              {/* session bookings are always confirmed on booking, until the session is full */}
               <List.Item
-                title="Confirm bookings automatically"
-                description="Off: you confirm each new booking"
+                title="Bookings"
+                description="Confirmed automatically until a session is full"
+                descriptionNumberOfLines={2}
                 left={(lp) => <List.Icon {...lp} icon="calendar-check" color={colors.primary} />}
-                right={() => <Switch value={p.autoConfirmBookings} disabled={saving} onValueChange={(v) => void setAutoConfirm(v)} />}
               />
               <Divider />
               <List.Item
@@ -130,9 +115,6 @@ export default function PracticeProfileScreen() {
           </Dialog.Actions>
         </Dialog>
       </Portal>
-      <Snackbar visible={!!snack} onDismiss={() => setSnack(null)} duration={2500}>
-        {snack ?? ''}
-      </Snackbar>
     </>
   );
 }
