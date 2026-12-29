@@ -7,7 +7,7 @@ import { Icon, type IconName } from '@/components/icon';
 import { StatusPill } from '@/components/status-pill';
 import { Group, SubScreen } from '@/components/sub-screen';
 import { useAppTheme } from '@/hooks/use-app-theme';
-import { bookingDays, feeFor, formatDate, formatTime, slotsFor, useAppointments, videoSessionFor } from '@/lib/appointments-store';
+import { feeFor, formatDate, formatTime, nextOpenSessions, useAppointments, weeklySessions } from '@/lib/appointments-store';
 import { doctors } from '@/lib/mock-data';
 import { radius, spacing } from '@/theme';
 
@@ -16,20 +16,15 @@ export default function DoctorProfileScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const doctor = doctors.find((d) => d.id === id);
   const [verifiedOpen, setVerifiedOpen] = useState(false);
-  // re-read slots after a booking so a just-booked time disappears
+  // re-read after a booking so a session that just filled up drops out
   const { appointments } = useAppointments();
 
-  const nextSlots = useMemo(() => {
-    if (!doctor) return [];
-    return bookingDays()
-      .flatMap((day) => slotsFor(doctor.id, day))
-      .filter((s) => s.available)
-      .slice(0, 3);
+  const nextSessions = useMemo(
+    () => (doctor ? nextOpenSessions(doctor.id, 3).filter((s) => !s.mine) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doctor, appointments]);
-
-  const onlineSession = doctor?.video ? videoSessionFor(doctor.id, bookingDays()[0]) : null;
-  const onlineHours = onlineSession ? `${formatTime(onlineSession.startsAt)} – ${formatTime(onlineSession.endsAt)}` : '';
+    [doctor, appointments],
+  );
+  const weekly = doctor ? weeklySessions(doctor.id) : [];
 
   if (!doctor) {
     return (
@@ -45,8 +40,8 @@ export default function DoctorProfileScreen() {
     );
   }
 
-  const book = (slotId?: string) =>
-    router.push({ pathname: '/doctor/book', params: slotId ? { id: doctor.id, slot: slotId } : { id: doctor.id } });
+  const book = (at?: { session: string; day: string }) =>
+    router.push({ pathname: '/doctor/book', params: { id: doctor.id, ...at } });
 
   return (
     <SubScreen
@@ -114,46 +109,42 @@ export default function DoctorProfileScreen() {
         </Text>
       </Section>
 
-      <Section title={doctor.video ? 'Next clinic times' : 'Next available'}>
-        {nextSlots.length ? (
+      <Section title="Next sessions">
+        {nextSessions.length ? (
           <View style={styles.wrap}>
-            {nextSlots.map((s) => (
+            {nextSessions.map((s) => (
               <Chip
-                key={s.id}
-                icon="clock-outline"
+                key={`${s.id}@${s.day}`}
+                icon={s.type === 'video' ? 'video-outline' : 'hospital-building'}
                 mode="outlined"
-                onPress={() => book(s.id)}
+                onPress={() => book({ session: s.id, day: s.day })}
                 style={{ backgroundColor: colors.surface }}
-                accessibilityLabel={`Book ${formatDate(s.startsAt)} at ${formatTime(s.startsAt)}`}>
-                {`${formatDate(s.startsAt).replace(/ \d{4}$/, '')} · ${formatTime(s.startsAt)}`}
+                accessibilityLabel={`Take a serial: ${s.type === 'video' ? 'online' : 'clinic'}, ${formatDate(s.startsAt)} from ${formatTime(s.startsAt)}, ${s.left} places left`}>
+                {`${formatDate(s.startsAt).replace(/ \d{4}$/, '')} · ${formatTime(s.startsAt)} · ${s.left} left`}
               </Chip>
             ))}
           </View>
         ) : (
           <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
-            No free slots this week.
+            No places left this week.
           </Text>
         )}
       </Section>
 
-      <Group label="Consultation types">
-        {doctor.video ? (
-          <List.Item
-            title="Video consultation"
-            description={`Pick a date and get a serial · online ${onlineHours}`}
-            descriptionNumberOfLines={2}
-            left={(p) => <List.Icon {...p} icon="video-outline" color={colors.primary} />}
-            right={() => <Fee amount={feeFor(doctor, 'video')} />}
-          />
-        ) : null}
-        {doctor.video ? <Divider /> : null}
-        <List.Item
-          title="In-person visit"
-          description={doctor.hospital}
-          descriptionNumberOfLines={2}
-          left={(p) => <List.Icon {...p} icon="hospital-building" color={colors.primary} />}
-          right={() => <Fee amount={feeFor(doctor, 'in_person')} />}
-        />
+      <Group label="Weekly schedule · book a date and get a serial">
+        {weekly.map((w, i) => (
+          <View key={i}>
+            {i ? <Divider /> : null}
+            <List.Item
+              title={w.type === 'video' ? 'Online · video call' : `Clinic · ${doctor.hospital}`}
+              titleNumberOfLines={2}
+              description={`${w.days}\n${w.hours} · up to ${w.max} patients`}
+              descriptionNumberOfLines={3}
+              left={(p) => <List.Icon {...p} icon={w.type === 'video' ? 'video-outline' : 'hospital-building'} color={colors.primary} />}
+              right={() => <Fee amount={feeFor(doctor, w.type)} />}
+            />
+          </View>
+        ))}
       </Group>
 
       <Section title="Services">

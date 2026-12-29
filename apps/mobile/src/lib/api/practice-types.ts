@@ -28,8 +28,6 @@ export type MyDoctorProfile = {
   verificationStatus: VerificationStatus;
   /** false = every booking waits for the doctor to confirm it */
   autoConfirmBookings: boolean;
-  /** most bookings taken on one day, online and in-person together (default 30) */
-  dailyBookingLimit: number;
   latestVerification: {
     status: 'PENDING' | 'APPROVED' | 'REJECTED';
     reviewNotes: string | null;
@@ -82,16 +80,27 @@ export type ApplyRequest = {
 /** PATCH /doctors/me */
 export type UpdateDoctorRequest = Partial<Omit<ApplyRequest, 'registrationNumber' | 'credentialType' | 'credentialRef'>> & {
   autoConfirmBookings?: boolean;
-  /** 1–100 */
-  dailyBookingLimit?: number;
 };
-
-/** the range PATCH /doctors/me accepts for dailyBookingLimit */
-export const DAILY_LIMIT = { min: 1, max: 100, default: 30 } as const;
 
 // ───────── Schedule ─────────
 
-export type AvailabilityRule = { id?: string; weekday: number; startTime: string; endTime: string; slotMinutes: number };
+/**
+ * A weekly session: the doctor's hours on a weekday, at the clinic (IN_PERSON) or
+ * online. Patients book a session on a date and get a serial; it takes at most
+ * maxPatients.
+ */
+export type AvailabilityRule = {
+  id?: string;
+  weekday: number;
+  startTime: string;
+  endTime: string;
+  slotMinutes: number;
+  type: 'IN_PERSON' | 'ONLINE';
+  maxPatients: number;
+};
+
+/** the range the API accepts for maxPatients, and its default */
+export const MAX_PATIENTS = { min: 1, max: 100, default: 30 } as const;
 export type Availability = { timezone: string; rules: AvailabilityRule[] };
 /** PUT /doctors/me/availability replaces the whole week */
 export type SetAvailabilityRequest = { timezone: string; rules: Omit<AvailabilityRule, 'id'>[] };
@@ -110,9 +119,12 @@ export type DoctorAppointment = {
   id: string;
   status: ApptStatus;
   type: 'IN_PERSON' | 'ONLINE';
+  /** for a session booking: when the session starts (every patient in it shares this) */
   startsAt: string;
   endsAt: string;
   timezone: string;
+  /** place in its session's queue, in booking order; null when cancelled */
+  serial?: number | null;
   reason: string | null;
   fee: { amount: string; currency: string } | null;
   cancellationReason: string | null;

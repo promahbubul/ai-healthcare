@@ -7,11 +7,10 @@
  */
 import {
   appointmentsStore,
-  bookingDays,
   dhakaDay,
+  findSession,
   MINUTES_PER_SERIAL,
-  slotsFor,
-  videoSessionFor,
+  nextOpenSessions,
   visitEndsAt,
   type Appointment,
 } from '@/lib/appointments-store';
@@ -438,14 +437,15 @@ export async function matchDoctors(req: MatchRequest): Promise<MatchResponse> {
     source = 'AI';
   }
   const specialty = slug ? SPECIALTIES.find((s) => s.slug === slug) ?? null : null;
-  const days = bookingDays();
 
   const results = doctors
     .filter((d) => !slug || slugOfDoctorSpecialty[d.specialty] === slug)
     .filter((d) => req.maxFee === undefined || d.fee <= req.maxFee)
     .filter((d) => req.type !== 'ONLINE' || d.video)
     .map((d) => {
-      const next = days.flatMap((day) => slotsFor(d.id, day)).find((s) => s.available)?.startsAt ?? null;
+      // the next session still taking serials (of the asked type, if any)
+      const want = req.type === 'ONLINE' ? 'video' : req.type === 'IN_PERSON' ? 'in_person' : null;
+      const next = nextOpenSessions(d.id, 40).find((s) => !want || s.type === want)?.startsAt ?? null;
       const why: Localized[] = [];
       const sp = SPECIALTIES.find((s) => s.slug === slugOfDoctorSpecialty[d.specialty]);
       if (sp) why.push({ bn: sp.nameBn, en: sp.nameEn });
@@ -621,7 +621,8 @@ function demoQueue(a: Appointment, now: number): VideoQueue {
   const sessionStart = new Date(a.startsAt).getTime();
   const served = now < sessionStart ? null : Math.floor((now - sessionStart) / (MINUTES_PER_SERIAL * 60_000)) + 1;
   const nowServing = served === null ? null : Math.min(served, serial);
-  const total = Math.max(serial, videoSessionFor(a.doctorId, dhakaDay(new Date(a.startsAt))).taken);
+  const session = a.sessionId ? findSession(a.sessionId, dhakaDay(new Date(a.startsAt))) : null;
+  const total = Math.max(serial, session?.taken ?? serial);
   return { serial, total, nowServing, ahead: Math.max(0, serial - 1 - Math.max(0, (nowServing ?? 1) - 1)) };
 }
 

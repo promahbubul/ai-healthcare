@@ -72,7 +72,8 @@ export default function AppointmentDetailsScreen() {
 
   const video = appointment.type === 'video';
   // online visits booked by day: startsAt is when the session begins
-  const serial = video ? appointment.serial : undefined;
+  // booked by session: startsAt is when the session begins, serial the place in its queue
+  const serial = appointment.serial;
   const start = new Date(appointment.startsAt).getTime();
   const phase = phaseOf(appointment, now);
   const changeable = canChange(appointment, now);
@@ -148,12 +149,14 @@ export default function AppointmentDetailsScreen() {
         </Text>
         <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
           {phase === 'upcoming'
-            ? `${serial ? 'Online session starts' : 'Starts'} in ${countdown(start - now)}`
+            ? `${serial ? 'The session starts' : 'Starts'} in ${countdown(start - now)}`
             : phase === 'soon'
-              ? `${serial ? 'Online session starts' : 'Starts'} in ${countdown(start - now)}. Get ready.`
+              ? `${serial ? 'The session starts' : 'Starts'} in ${countdown(start - now)}. Get ready.`
               : phase === 'now'
                 ? serial
-                  ? 'The doctor is seeing online patients now. Wait for your turn.'
+                  ? video
+                    ? 'The doctor is seeing online patients now. Wait for your turn.'
+                    : `The doctor is seeing patients now at ${doctor.hospital}. Wait for your serial to be called.`
                   : 'Happening now'
                 : phase === 'completed'
                   ? 'This consultation has ended.'
@@ -192,7 +195,7 @@ export default function AppointmentDetailsScreen() {
         <Row icon="calendar-blank-outline" title="Date" value={formatDate(appointment.startsAt)} />
         {serial ? (
           <>
-            <Row icon="clock-outline" title="Online hours" value={`${formatTime(appointment.startsAt)} – ${formatTime(new Date(visitEndsAt(appointment)).toISOString())} (Bangladesh time)`} />
+            <Row icon="clock-outline" title={video ? 'Online hours' : 'Clinic hours'} value={`${formatTime(appointment.startsAt)} – ${formatTime(new Date(visitEndsAt(appointment)).toISOString())} (Bangladesh time)`} />
             <Row icon="ticket-confirmation-outline" title="Serial" value={`${serial} · the doctor sees patients in serial order`} />
           </>
         ) : (
@@ -312,7 +315,7 @@ export default function AppointmentDetailsScreen() {
               onPress={() =>
                 router.push({ pathname: '/doctor/book', params: { id: doctor.id, reschedule: appointment.id } })
               }>
-              Reschedule
+              {serial ? 'Change date' : 'Reschedule'}
             </Button>
             <Button
               mode="outlined"

@@ -35,19 +35,33 @@ export function AppointmentRow({ appointment: a, withDate }: { appointment: Doct
       )}
       left={() => (
         <View style={styles.time}>
-          <Text variant="titleSmall" style={styles.bold}>
-            {withDate ? whenLabel(a.startsAt).split(' · ')[0] : formatTime(a.startsAt)}
-          </Text>
-          {withDate ? (
-            <Text variant="labelSmall" style={{ color: colors.onSurfaceVariant }}>
-              {formatTime(a.startsAt)}
-            </Text>
-          ) : null}
+          {a.serial && !withDate ? (
+            <>
+              <Text variant="titleSmall" style={styles.bold}>
+                #{a.serial}
+              </Text>
+              <Text variant="labelSmall" style={{ color: colors.onSurfaceVariant }}>
+                {formatTime(a.startsAt)}
+              </Text>
+            </>
+          ) : (
+            <>
+              <Text variant="titleSmall" style={styles.bold}>
+                {withDate ? whenLabel(a.startsAt).split(' · ')[0] : formatTime(a.startsAt)}
+              </Text>
+              {withDate ? (
+                <Text variant="labelSmall" style={{ color: colors.onSurfaceVariant }}>
+                  {a.serial ? `#${a.serial} · ` : ''}
+                  {formatTime(a.startsAt)}
+                </Text>
+              ) : null}
+            </>
+          )}
         </View>
       )}
       right={(p) => <List.Icon {...p} icon="chevron-right" />}
       onPress={() => router.push(`/practice/appointment/${a.id}` as Href)}
-      accessibilityLabel={`${a.patient.fullName}, ${whenLabel(a.startsAt)}, ${status.label}`}
+      accessibilityLabel={`${a.patient.fullName}, ${a.serial ? `serial ${a.serial}, ` : ''}${whenLabel(a.startsAt)}, ${status.label}`}
     />
   );
 }

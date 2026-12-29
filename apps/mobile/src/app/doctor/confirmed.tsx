@@ -34,7 +34,7 @@ export default function BookingConfirmedScreen() {
   }
 
   const video = appointment.type === 'video';
-  const serial = video ? appointment.serial : undefined;
+  const serial = appointment.serial;
   const hours = `${formatTime(appointment.startsAt)} – ${formatTime(new Date(visitEndsAt(appointment)).toISOString())}`;
 
   return (
@@ -68,7 +68,7 @@ export default function BookingConfirmedScreen() {
         ) : null}
         <Text variant="bodyMedium" style={[styles.center, { color: colors.onSurfaceVariant }]}>
           {serial
-            ? `${doctor.name} sees online patients on ${formatDate(appointment.startsAt)}, ${hours}. Be ready from ${formatTime(appointment.startsAt)}; you will be called in serial order.`
+            ? `${doctor.name} sees ${video ? 'online' : 'clinic'} patients on ${formatDate(appointment.startsAt)}, ${hours}. Be ready from ${formatTime(appointment.startsAt)}; you will be called in serial order.`
             : `${doctor.name} will see ${appointment.patientName.split(' ')[0]} on ${formatDate(appointment.startsAt)} at ${formatTime(appointment.startsAt)}.`}
         </Text>
         <View style={styles.pillWrap}>
@@ -93,7 +93,7 @@ export default function BookingConfirmedScreen() {
         <Row icon="calendar-blank-outline" title="Date" value={formatDate(appointment.startsAt)} />
         {serial ? (
           <>
-            <Row icon="clock-outline" title="Online hours" value={`${hours} (Bangladesh time)`} />
+            <Row icon="clock-outline" title={video ? 'Online hours' : 'Clinic hours'} value={`${hours} (Bangladesh time)`} />
             <Row icon="ticket-confirmation-outline" title="Serial" value={String(serial)} />
           </>
         ) : (
@@ -120,7 +120,10 @@ export default function BookingConfirmedScreen() {
               <NextStep icon="google" text={`The call is on Google Meet. Sign in with ${appointment.videoEmail ?? 'the email you gave'}: the doctor lets in only that account.`} />
             </>
           ) : (
-            <NextStep icon="map-marker-outline" text={`Arrive 15 minutes early at ${doctor.hospital}.`} />
+            <NextStep
+              icon="map-marker-outline"
+              text={serial ? `Be at ${doctor.hospital} from ${formatTime(appointment.startsAt)}. Patients are called in serial order.` : `Arrive 15 minutes early at ${doctor.hospital}.`}
+            />
           )}
           <NextStep icon="file-document-outline" text="Keep recent reports ready. You can share them from Records." />
           <NextStep icon="calendar-refresh" text={serial ? 'Free change of date or cancel up to 2 hours before the session starts.' : 'Free reschedule or cancel up to 2 hours before.'} />

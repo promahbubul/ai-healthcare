@@ -84,7 +84,6 @@ function demoProfile(): MyDoctorProfile {
     registrationNumber: 'A-54321',
     verificationStatus: 'APPROVED',
     autoConfirmBookings: false,
-    dailyBookingLimit: 30,
     latestVerification: {
       status: 'APPROVED',
       reviewNotes: null,
@@ -148,11 +147,6 @@ export async function updateMyProfile(body: UpdateDoctorRequest): Promise<MyDoct
   if (body.consultationFee !== undefined) p.consultationFee = String(body.consultationFee);
   if (body.languages !== undefined) p.languages = body.languages;
   if (body.autoConfirmBookings !== undefined) p.autoConfirmBookings = body.autoConfirmBookings;
-  if (body.dailyBookingLimit !== undefined) {
-    const n = body.dailyBookingLimit;
-    if (!Number.isInteger(n) || n < 1 || n > 100) throw new ApiError(400, 'VALIDATION_ERROR', 'Choose a number from 1 to 100');
-    p.dailyBookingLimit = n;
-  }
   if (body.specialtyIds) p.specialties = SPECIALTIES.filter((s) => body.specialtyIds!.includes(s.id));
   return clone(p);
 }
@@ -235,8 +229,11 @@ export function demoApprove() {
 
 let availability: Availability = {
   timezone: 'Asia/Dhaka',
-  // Sunday–Thursday evenings (weekday 0 = Sunday)
-  rules: [0, 1, 2, 3, 4].map((weekday) => ({ id: `av_${weekday}`, weekday, startTime: '17:00', endTime: '21:00', slotMinutes: 15 })),
+  // weekday 0 = Sunday. Clinic evenings Sat/Mon/Wed, online afternoons Sun/Tue/Thu.
+  rules: [
+    ...[6, 1, 3].map((weekday) => ({ weekday, startTime: '17:00', endTime: '21:00', type: 'IN_PERSON' as const, maxPatients: 30 })),
+    ...[0, 2, 4].map((weekday) => ({ weekday, startTime: '13:00', endTime: '15:00', type: 'ONLINE' as const, maxPatients: 25 })),
+  ].map((r, i) => ({ id: `av_${i}`, slotMinutes: 15, ...r })),
 };
 let timeOff: TimeOff[] = [];
 
@@ -254,13 +251,22 @@ export async function setAvailability(body: SetAvailabilityRequest): Promise<Ava
       throw new ApiError(400, 'VALIDATION_ERROR', 'Time must be HH:mm (24-hour)');
     }
     if (toMin(r.endTime) <= toMin(r.startTime)) throw new ApiError(400, 'VALIDATION_ERROR', 'End time must be after start time');
+    // like the API: a clinic session for 30 unless told otherwise
+    const max = r.maxPatients ?? 30;
+    if (!Number.isInteger(max) || max < 1 || max > 100) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Patients per session must be from 1 to 100');
+    }
+    if (r.type !== undefined && r.type !== 'IN_PERSON' && r.type !== 'ONLINE') throw new ApiError(400, 'VALIDATION_ERROR', 'Choose clinic or online');
     body.rules.slice(i + 1).forEach((o) => {
       if (o.weekday === r.weekday && toMin(r.startTime) < toMin(o.endTime) && toMin(o.startTime) < toMin(r.endTime)) {
         throw new ApiError(400, 'VALIDATION_ERROR', 'Two time windows overlap on the same day');
       }
     });
   });
-  availability = { timezone: body.timezone, rules: body.rules.map((r) => ({ ...r, id: newId('av') })) };
+  availability = {
+    timezone: body.timezone,
+    rules: body.rules.map((r) => ({ ...r, type: r.type ?? 'IN_PERSON', maxPatients: r.maxPatients ?? 30, id: newId('av') })),
+  };
   return clone(availability);
 }
 
