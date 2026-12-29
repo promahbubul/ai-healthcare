@@ -120,7 +120,9 @@ function TodayBoard() {
   const all = list.data?.items ?? [];
   const today = todayInDhaka();
   const todays = all.filter((a) => dhakaDay(new Date(a.startsAt)) === today && a.status !== 'CANCELLED');
-  const now = all.find((a) => a.status === 'IN_PROGRESS') ?? todays.find((a) => a.status === 'CHECKED_IN');
+  // someone being seen, else someone waiting whose session has not ended yet
+  const nowIso = new Date().toISOString();
+  const now = all.find((a) => a.status === 'IN_PROGRESS') ?? todays.find((a) => a.status === 'CHECKED_IN' && new Date(a.endsAt).toISOString() > nowIso);
   const requests = all.filter((a) => a.status === 'REQUESTED');
   const waiting = todays.filter((a) => a.status === 'CHECKED_IN').length;
   const left = todays.filter((a) => a.status !== 'COMPLETED' && a.status !== 'NO_SHOW');
