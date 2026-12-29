@@ -1,9 +1,14 @@
 import { useSyncExternalStore } from 'react';
 
+import { apiRequest, errorMessage, USE_MOCK_API } from '@/lib/api/client';
+import { authStore } from '@/lib/auth-store';
+import { cachedSessions, doctorsStore, getDoctor, rememberDoctors, sketchDoctor, type ApiSession } from '@/lib/doctors-store';
 import { doctors, patient, type Doctor } from '@/lib/mock-data';
 
 /**
- * Demo booking "server" until the app talks to the appointments API.
+ * Appointments. With EXPO_PUBLIC_API_URL set they come from the backend
+ * (`/appointments`, sessions from `/doctors/:id/availability`); without it, a
+ * demo booking "server" in memory.
  *
  * Patients book a **session**, not a time: a doctor's weekly hours, either at
  * the clinic or online, each taking at most `max` patients. The patient picks a
@@ -67,6 +72,8 @@ export type Appointment = {
   videoEmail?: string;
   /** online visits: paid in the app when booked. Clinic visits are paid at the clinic and have none. */
   payment?: AppointmentPayment;
+  /** booked for a family member (their id); absent when booked for oneself */
+  familyMemberId?: string;
 };
 
 /** a doctor's weekly session (Bangladesh time); weekday 0 = Sunday … 6 = Saturday */
@@ -157,8 +164,37 @@ const ownIn = (sessionId: string, day: string, exceptId?: string) =>
     (a) => a.sessionId === sessionId && a.status !== 'cancelled' && a.id !== exceptId && dhakaDay(new Date(a.startsAt)) === day,
   );
 
+/** the backend's session on one day, as the screens use it (closed for other reasons: not shown) */
+function fromApiSession(doctorId: string, s: ApiSession, exceptId?: string): Session | null {
+  if (s.closed === 'TOO_FAR' || s.closed === 'DOCTOR_AWAY') return null;
+  // when moving a booking, its own session does not count as "already booked"
+  const except = exceptId ? appointments.find((a) => a.id === exceptId) : undefined;
+  const ownHere = !!except && except.startsAt === new Date(s.startsAt).toISOString();
+  return {
+    id: s.id,
+    doctorId,
+    day: s.date,
+    type: s.type === 'ONLINE' ? 'video' : 'in_person',
+    startsAt: new Date(s.startsAt).toISOString(),
+    endsAt: new Date(s.endsAt).toISOString(),
+    max: s.maxPatients,
+    taken: s.booked,
+    left: s.left,
+    nextSerial: s.booked + 1,
+    closed: s.closed === 'OVER' ? 'ended' : s.closed === 'FULL' ? 'full' : null,
+    mine: !!s.mine && !ownHere,
+  };
+}
+
 /** the doctor's sessions on a Dhaka day, earliest first */
 export function sessionsFor(doctorId: string, day: string, now = new Date(), exceptId?: string): Session[] {
+  if (!USE_MOCK_API) {
+    // fetched by useDoctorSessions; empty until then
+    return (cachedSessions(doctorId)[day] ?? [])
+      .map((s) => fromApiSession(doctorId, s, exceptId))
+      .filter((s): s is Session => !!s)
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  }
   const weekday = weekdayOf(day);
   return (scheduleByDoctor[doctorId] ?? [])
     .map((w, index) => ({ w, id: `${doctorId}:${index}` }))
@@ -192,6 +228,14 @@ export function sessionsFor(doctorId: string, day: string, now = new Date(), exc
 }
 
 export function findSession(sessionId: string, day: string, exceptId?: string) {
+  if (!USE_MOCK_API) {
+    const { sessions } = doctorsStore.get();
+    for (const doctorId of Object.keys(sessions)) {
+      const found = sessionsFor(doctorId, day, new Date(), exceptId).find((s) => s.id === sessionId);
+      if (found) return found;
+    }
+    return null;
+  }
   const doctorId = sessionId.split(':')[0];
   return sessionsFor(doctorId, day, new Date(), exceptId).find((s) => s.id === sessionId) ?? null;
 }
@@ -208,6 +252,24 @@ const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** the doctor's weekly sessions for display, e.g. { type: 'video', days: 'Sat, Sun, Mon', hours: '1:00 PM – 3:00 PM', max: 30 } */
 export function weeklySessions(doctorId: string) {
+  if (!USE_MOCK_API) {
+    // from the next 7 days fetched: one row per kind and hours, with the weekdays it is held on
+    const rows = new Map<string, { type: ConsultationType; weekdays: Set<number>; startsAt: string; endsAt: string; max: number }>();
+    for (const [day, list] of Object.entries(cachedSessions(doctorId))) {
+      for (const s of list) {
+        const key = `${s.type}|${s.startTime}|${s.endTime}`;
+        const row = rows.get(key) ?? { type: s.type === 'ONLINE' ? ('video' as const) : ('in_person' as const), weekdays: new Set<number>(), startsAt: s.startsAt, endsAt: s.endsAt, max: s.maxPatients };
+        row.weekdays.add(weekdayOf(day));
+        rows.set(key, row);
+      }
+    }
+    return [...rows.values()].map((w) => ({
+      type: w.type,
+      days: [6, 0, 1, 2, 3, 4, 5].filter((d) => w.weekdays.has(d)).map((d) => WEEKDAY_SHORT[d]).join(', '),
+      hours: `${formatTime(new Date(w.startsAt).toISOString())} – ${formatTime(new Date(w.endsAt).toISOString())}`,
+      max: w.max,
+    }));
+  }
   const anyDay = '2026-01-04';
   return (scheduleByDoctor[doctorId] ?? []).map((w) => ({
     type: w.type,
@@ -219,7 +281,13 @@ export function weeklySessions(doctorId: string) {
 }
 
 /** which kinds of session the doctor holds: clinic, online or both */
-export const sessionTypesOf = (doctorId: string) => [...new Set((scheduleByDoctor[doctorId] ?? []).map((w) => w.type))];
+export const sessionTypesOf = (doctorId: string): ConsultationType[] => {
+  if (!USE_MOCK_API) {
+    const d = getDoctor(doctorId);
+    return [...(d?.clinicVisits ? (['in_person'] as const) : []), ...(d?.video ? (['video'] as const) : [])];
+  }
+  return [...new Set((scheduleByDoctor[doctorId] ?? []).map((w) => w.type))];
+};
 
 /** why this patient cannot take a serial in the session, or null */
 function sessionDenial(s: Session | null): string | null {
@@ -271,7 +339,7 @@ function seedPastAppointment(): Appointment {
   };
 }
 
-appointments = [seedAppointment(), seedPastAppointment()];
+appointments = USE_MOCK_API ? [seedAppointment(), seedPastAppointment()] : [];
 
 const listeners = new Set<() => void>();
 let snapshot: { appointments: Appointment[] } = { appointments };
@@ -311,7 +379,7 @@ function releaseExpired(now = Date.now()) {
   emit();
 }
 // the server releases unpaid bookings on its own; the demo checks every 30 s
-setInterval(() => releaseExpired(), 30_000);
+if (USE_MOCK_API) setInterval(() => releaseExpired(), 30_000);
 
 /** demo: the gateway sends the refund back a few seconds after it is asked */
 const DEMO_REFUND_MS = 5_000;
@@ -335,26 +403,207 @@ function replace(id: string, patch: (a: Appointment) => Appointment) {
   emit();
 }
 
+// ─────────────── real API ───────────────
+
+/** GET /appointments item (patient view) */
+type ApiAppointment = {
+  id: string;
+  status: 'PENDING_PAYMENT' | 'REQUESTED' | 'CONFIRMED' | 'CHECKED_IN' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW';
+  type: 'IN_PERSON' | 'ONLINE';
+  startsAt: string;
+  endsAt: string;
+  reason: string | null;
+  fee: { amount: string; currency: string } | null;
+  cancellationReason: string | null;
+  cancelledAt: string | null;
+  createdAt: string;
+  rescheduleCount: number;
+  serial: number | null;
+  doctor: { id: string; fullName: string; specialties: { name: string }[] };
+  patient: { fullName: string };
+  familyMember: { id: string; fullName: string } | null;
+  payment: {
+    status: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED' | 'CANCELLED';
+    amount: string;
+    method: string | null;
+    paidAt: string | null;
+    payUrl: string | null;
+    payBy: string | null;
+    refund: { amount: string; refundedAt: string | null } | null;
+  } | null;
+};
+
+const STATUS: Record<ApiAppointment['status'], AppointmentStatus> = {
+  PENDING_PAYMENT: 'pending_payment',
+  REQUESTED: 'requested',
+  CONFIRMED: 'confirmed',
+  CHECKED_IN: 'confirmed',
+  IN_PROGRESS: 'confirmed',
+  COMPLETED: 'completed',
+  CANCELLED: 'cancelled',
+  NO_SHOW: 'cancelled',
+};
+
+/** gateway names for the method SSLCommerz reports, e.g. "BKASH-BKash" → "bKash" */
+function methodName(m: string | null) {
+  if (!m) return undefined;
+  const v = m.toLowerCase();
+  if (v.includes('bkash')) return 'bKash';
+  if (v.includes('nagad')) return 'Nagad';
+  if (v.includes('rocket')) return 'Rocket';
+  if (v.includes('visa') || v.includes('master') || v.includes('amex') || v.includes('card')) return 'card';
+  return m;
+}
+
+function fromApi(a: ApiAppointment): Appointment {
+  const status = STATUS[a.status];
+  const p = a.payment;
+  // the screens' remembered video email (the server keeps it with the video call)
+  const known = appointments.find((x) => x.id === a.id);
+  let payment: AppointmentPayment | undefined;
+  if (p) {
+    const paymentStatus: PaymentState =
+      p.status === 'SUCCEEDED'
+        ? 'paid'
+        : p.status === 'REFUND_PENDING'
+          ? 'refund_pending'
+          : p.status === 'REFUNDED'
+            ? 'refunded'
+            : p.status === 'PENDING' && status === 'pending_payment'
+              ? 'pending'
+              : 'expired';
+    payment = {
+      status: paymentStatus,
+      amount: Number(p.amount),
+      ...(p.payBy ? { payBy: p.payBy } : {}),
+      ...(p.paidAt ? { paidAt: p.paidAt } : {}),
+      ...(methodName(p.method) ? { method: methodName(p.method) } : {}),
+      ...(p.refund ? { refundAmount: Number(p.refund.amount), ...(p.refund.refundedAt ? { refundedAt: p.refund.refundedAt } : {}) } : {}),
+    };
+  }
+  return {
+    id: a.id,
+    doctorId: a.doctor.id,
+    startsAt: new Date(a.startsAt).toISOString(),
+    endsAt: new Date(a.endsAt).toISOString(),
+    ...(a.serial ? { serial: a.serial } : {}),
+    type: a.type === 'ONLINE' ? 'video' : 'in_person',
+    reason: a.reason ?? '',
+    patientName: a.patient.fullName,
+    fee: a.fee ? Number(a.fee.amount) : 0,
+    status,
+    createdAt: new Date(a.createdAt).toISOString(),
+    ...(a.cancelledAt ? { cancelledAt: a.cancelledAt } : {}),
+    ...(a.status === 'NO_SHOW' ? { cancelReason: 'Missed visit' } : a.cancellationReason ? { cancelReason: a.cancellationReason } : {}),
+    ...(known?.videoEmail ? { videoEmail: known.videoEmail } : {}),
+    ...(known?.rescheduledFrom ? { rescheduledFrom: known.rescheduledFrom } : {}),
+    ...(payment ? { payment } : {}),
+    ...(a.familyMember ? { familyMemberId: a.familyMember.id } : {}),
+  };
+}
+
+/** keep one appointment from the server in the list (newest booking first) */
+function upsert(a: ApiAppointment): Appointment {
+  rememberDoctors([sketchDoctor(a.doctor.id, a.doctor.fullName, a.doctor.specialties[0]?.name)]);
+  const mapped = fromApi(a);
+  appointments = appointments.some((x) => x.id === mapped.id)
+    ? appointments.map((x) => (x.id === mapped.id ? mapped : x))
+    : [mapped, ...appointments];
+  emit();
+  return mapped;
+}
+
+const enc = encodeURIComponent;
+let loadState: { loading: boolean; error: string | null } = { loading: false, error: null };
+
+/** GET /appointments: every booking of this account (the server answers 100 at most per page) */
+async function loadAll() {
+  loadState = { loading: true, error: null };
+  emit();
+  try {
+    const page = await apiRequest<{ items: ApiAppointment[] }>('GET', '/appointments?scope=all&pageSize=100');
+    rememberDoctors(page.items.map((a) => sketchDoctor(a.doctor.id, a.doctor.fullName, a.doctor.specialties[0]?.name)));
+    appointments = page.items.map(fromApi).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    loadState = { loading: false, error: null };
+  } catch (err) {
+    loadState = { loading: false, error: errorMessage(err) };
+  }
+  emit();
+}
+
+if (!USE_MOCK_API) {
+  // the patient's bookings arrive with the sign-in and leave with it
+  let signedInAs: string | null = null;
+  authStore.subscribe(() => {
+    const { server, role } = authStore.get();
+    const who = server && role === 'patient' && server.patient ? server.me.id : null;
+    if (who === signedInAs) return;
+    signedInAs = who;
+    appointments = [];
+    emit();
+    if (who) void loadAll();
+  });
+}
+
+/** a booking error the patient can act on */
+const bookingError = (err: unknown) => errorMessage(err);
+
 export const appointmentsStore = {
   get: () => snapshot,
   subscribe: (l: () => void) => {
     listeners.add(l);
     return () => listeners.delete(l);
   },
-  /** take the next serial in a session. Returns the appointment, or an error message. */
-  book: (input: {
+  /** real API: whether the list is loading or failed */
+  status: () => loadState,
+  /** fetch the list again (pull to refresh, coming back from payment) */
+  reload: async () => {
+    if (!USE_MOCK_API) await loadAll();
+  },
+  /** fetch one appointment again (GET /appointments/:id) */
+  refresh: async (id: string): Promise<Appointment | string> => {
+    if (USE_MOCK_API) return appointments.find((a) => a.id === id) ?? 'Booking not found.';
+    try {
+      return upsert(await apiRequest<ApiAppointment>('GET', `/appointments/${enc(id)}`));
+    } catch (err) {
+      return errorMessage(err);
+    }
+  },
+  /** take the next serial in a session. Resolves to the appointment, or an error message. */
+  book: async (input: {
     sessionId: string;
     day: string;
     reason: string;
     patientName: string;
+    /** booking for a family member of this account */
+    familyMemberId?: string;
     /** required for an online session */
     videoEmail?: string;
-  }): Appointment | string => {
+  }): Promise<Appointment | string> => {
     const session = findSession(input.sessionId, input.day);
     const denial = sessionDenial(session);
     if (denial) return denial;
     const s = session!;
     if (s.type === 'video' && !input.videoEmail) return 'Add the Google account email for the video call.';
+    if (!USE_MOCK_API) {
+      try {
+        const created = await apiRequest<ApiAppointment>('POST', '/appointments', {
+          sessionId: s.id,
+          date: input.day,
+          ...(input.reason.trim() ? { reason: input.reason.trim() } : {}),
+          ...(input.familyMemberId ? { familyMemberId: input.familyMemberId } : {}),
+          ...(s.type === 'video' ? { videoEmail: input.videoEmail } : {}),
+        });
+        if (input.videoEmail) lastVideoEmail = input.videoEmail;
+        const mapped = upsert(created);
+        if (input.videoEmail) replace(mapped.id, (a) => ({ ...a, videoEmail: input.videoEmail }));
+        void doctorsStore.loadSessions(s.doctorId);
+        return appointments.find((a) => a.id === mapped.id) ?? mapped;
+      } catch (err) {
+        void doctorsStore.loadSessions(s.doctorId);
+        return bookingError(err);
+      }
+    }
     const doctor = doctors.find((d) => d.id === s.doctorId)!;
     const fee = feeFor(doctor, s.type);
     // online visits are paid now: the place is held for PAYMENT_MINUTES and the serial comes with the payment
@@ -377,6 +626,7 @@ export const appointmentsStore = {
       ...(mustPay
         ? { payment: { status: 'pending' as const, amount: fee, payBy: new Date(Date.now() + PAYMENT_MINUTES * 60_000).toISOString() } }
         : {}),
+      ...(input.familyMemberId ? { familyMemberId: input.familyMemberId } : {}),
     };
     if (input.videoEmail) lastVideoEmail = input.videoEmail;
     appointments = [appointment, ...appointments];
@@ -384,7 +634,7 @@ export const appointmentsStore = {
     return appointment;
   },
   /** move to another session of the same doctor and type: a new serial at the end of it */
-  reschedule: (id: string, to: { sessionId: string; day: string }): Appointment | string => {
+  reschedule: async (id: string, to: { sessionId: string; day: string }): Promise<Appointment | string> => {
     const current = appointments.find((a) => a.id === id);
     if (!current || !canChange(current)) return `Changes are only possible up to ${CHANGE_CUTOFF_LABEL} before the session starts.`;
     const session = findSession(to.sessionId, to.day, current.id);
@@ -396,6 +646,17 @@ export const appointmentsStore = {
     const denial = sessionDenial(session);
     if (denial) return denial;
     const s = session!;
+    if (!USE_MOCK_API) {
+      try {
+        const moved = await apiRequest<ApiAppointment>('PATCH', `/appointments/${enc(id)}/reschedule`, { sessionId: s.id, date: to.day });
+        upsert(moved);
+        replace(id, (a) => ({ ...a, rescheduledFrom: current.startsAt }));
+        void doctorsStore.loadSessions(s.doctorId);
+        return appointments.find((a) => a.id === id)!;
+      } catch (err) {
+        return bookingError(err);
+      }
+    }
     const updated: Appointment = {
       ...current,
       sessionId: s.id,
@@ -408,8 +669,8 @@ export const appointmentsStore = {
     return updated;
   },
   /**
-   * The payment went through (demo: the patient paid on the demo sheet; API: the app came back from SSLCommerz paid).
-   * The serial is given now, in payment order. Returns the appointment, or an error message.
+   * Demo only: the patient paid on the demo sheet. The serial is given now, in payment order.
+   * (With the API the server confirms the payment; the pay screen then calls refresh.) Returns the appointment, or an error message.
    */
   pay: (id: string, method: string): Appointment | string => {
     releaseExpired();
@@ -441,9 +702,23 @@ export const appointmentsStore = {
     replace(id, () => updated);
     return updated;
   },
-  /** cancel; the place in the session is free for others, and a paid online visit is refunded in full. Returns an error message, or null. */
-  cancel: (id: string, reason: string): string | null => {
+  /** cancel; the place in the session is free for others, and a paid online visit is refunded in full. Resolves to an error message, or null. */
+  cancel: async (id: string, reason: string): Promise<string | null> => {
     const current = appointments.find((a) => a.id === id);
+    if (!USE_MOCK_API) {
+      if (current && current.status !== 'pending_payment' && !canChange(current)) {
+        return `Cancelling is only possible up to ${CHANGE_CUTOFF_LABEL} before the session starts.`;
+      }
+      try {
+        // the server wants at least 3 letters of reason, or none
+        const r = reason.trim();
+        upsert(await apiRequest<ApiAppointment>('POST', `/appointments/${enc(id)}/cancel`, r.length >= 3 ? { reason: r } : {}));
+        if (current) void doctorsStore.loadSessions(current.doctorId);
+        return null;
+      } catch (err) {
+        return errorMessage(err);
+      }
+    }
     // an unpaid booking can always be dropped: nothing was charged
     if (current?.status === 'pending_payment') {
       replace(id, (a) => ({
@@ -467,16 +742,22 @@ export const appointmentsStore = {
     if (paid) refundLater(id);
     return null;
   },
-  /** the Google account for the video call; the old one loses access */
+  /** the Google account for the video call; the old one loses access (the server is told by api.setVideoEmail) */
   setVideoEmail: (id: string, email: string) => {
     lastVideoEmail = email;
     replace(id, (a) => ({ ...a, videoEmail: email }));
   },
   /** prefill for the next video booking */
   lastVideoEmail: () => lastVideoEmail,
-  /** pre-consultation note for the doctor */
+  /** pre-consultation note for the doctor (demo; with the API the note goes in the pre-visit questions) */
   updateReason: (id: string, reason: string) => replace(id, (a) => ({ ...a, reason: reason.trim() })),
 };
+
+/** real API: list loading state, for a spinner or a retry message */
+export function useAppointmentsStatus() {
+  useAppointments();
+  return loadState;
+}
 
 /** confirmed appointments that have not ended yet, and online bookings still waiting for payment; soonest first */
 export function upcomingAppointments(list: Appointment[], now = Date.now()) {

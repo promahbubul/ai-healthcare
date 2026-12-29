@@ -8,7 +8,8 @@ export const patient = {
   age: 34,
 };
 
-export type FamilyMember = { id: string; name: string; relation: string; age: number };
+/** age: null when the date of birth is not known */
+export type FamilyMember = { id: string; name: string; relation: string; age: number | null };
 
 export const familyMembers: FamilyMember[] = [
   { id: 'f1', name: 'Nasrin Ahmed', relation: 'Wife', age: 31 },
@@ -36,6 +37,10 @@ export type Doctor = {
   services: string[];
   /** fee for a video consultation, when offered (in-person uses `fee`) */
   videoFee?: number;
+  /** real API: the doctor's specialty ids (for the specialty filter) */
+  specialtyIds?: string[];
+  /** real API: whether the doctor holds clinic sessions */
+  clinicVisits?: boolean;
 };
 
 export const doctors: Doctor[] = [

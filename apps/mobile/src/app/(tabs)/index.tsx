@@ -10,7 +10,8 @@ import { Screen } from '@/components/screen';
 import { SectionHeader } from '@/components/section-header';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { authStore, useCurrentUser } from '@/lib/auth-store';
-import { upcomingAppointments, useAppointments } from '@/lib/appointments-store';
+import { USE_MOCK_API } from '@/lib/api/client';
+import { appointmentsStore, upcomingAppointments, useAppointments } from '@/lib/appointments-store';
 import { formatReading, formatWhen, METRICS, readingsOf, readingStatus } from '@/lib/health';
 import { useUnreadCount } from '@/lib/notifications-store';
 import { useSettings } from '@/lib/settings-store';
@@ -29,7 +30,7 @@ export default function HomeScreen() {
   const unread = useUnreadCount();
 
   return (
-    <Screen>
+    <Screen onRefresh={USE_MOCK_API ? undefined : appointmentsStore.reload}>
       {/* greeting */}
       <View style={styles.greeting}>
         <Avatar.Text size={44} label={user.initials} style={{ backgroundColor: colors.primaryContainer }} color={colors.onPrimaryContainer} />

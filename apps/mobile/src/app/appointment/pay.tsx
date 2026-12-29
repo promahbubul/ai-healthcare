@@ -18,7 +18,7 @@ import {
   useAppointments,
   visitEndsAt,
 } from '@/lib/appointments-store';
-import { doctors } from '@/lib/mock-data';
+import { useDoctor } from '@/lib/doctors-store';
 import { DEMO_METHODS, openPaymentPage, timeLeft } from '@/lib/payments';
 import { radius, spacing } from '@/theme';
 
@@ -32,7 +32,7 @@ export default function PayScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { appointments } = useAppointments();
   const appointment = appointments.find((a) => a.id === id);
-  const doctor = doctors.find((d) => d.id === appointment?.doctorId);
+  const { doctor } = useDoctor(appointment?.doctorId);
   const now = useSecond();
 
   const [method, setMethod] = useState<string>(DEMO_METHODS[0].id);
@@ -78,12 +78,23 @@ export default function PayScreen() {
         return;
       }
       const outcome = await openPaymentPage(payUrl);
-      if (outcome === 'paid') {
-        appointmentsStore.pay(appointment.id, 'SSLCommerz');
-        done();
+      // the server has the final word (SSLCommerz tells it directly): read the booking again
+      const fresh = await appointmentsStore.refresh(appointment.id);
+      const confirmed = typeof fresh !== 'string' && fresh.status === 'confirmed';
+      if (confirmed) done();
+      else if (typeof fresh !== 'string' && fresh.payment?.status === 'refund_pending') {
+        setSnack('The session filled up before your payment arrived. The full amount is being refunded.');
       } else if (outcome === 'failed') setSnack('The payment did not go through. Nothing was charged. You can try again.');
       else if (outcome === 'cancelled') setSnack('Payment cancelled. Your place is kept until the timer runs out.');
-      else setSnack('We are checking your payment. If it went through, your serial appears in a minute.');
+      else {
+        setSnack('We are checking your payment. If it went through, your serial appears in a minute.');
+        // check once more shortly: the gateway's confirmation can arrive a little later
+        setTimeout(() => {
+          void appointmentsStore.refresh(appointment.id).then((again) => {
+            if (typeof again !== 'string' && again.status === 'confirmed') done();
+          });
+        }, 5_000);
+      }
     } catch (e) {
       setSnack(errorMessage(e));
     } finally {
@@ -93,8 +104,10 @@ export default function PayScreen() {
 
   const drop = () => {
     setDropOpen(false);
-    appointmentsStore.cancel(appointment.id, 'Did not pay');
-    router.dismissTo('/');
+    void appointmentsStore.cancel(appointment.id, 'Did not pay').then((err) => {
+      if (err) setSnack(err);
+      else router.dismissTo('/');
+    });
   };
 
   if (!open) {

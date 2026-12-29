@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { ScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -15,12 +15,20 @@ type Props = {
   /** set false for screens that manage their own scrolling (chat) */
   scroll?: boolean;
   contentContainerStyle?: ScrollViewProps['contentContainerStyle'];
+  /** pull to refresh: fetch the screen's data again */
+  onRefresh?: () => Promise<unknown>;
 };
 
 /** Standard tab screen: safe-area top inset, large title, padded scroll content. */
-export function Screen({ title, subtitle, headerRight, children, scroll = true, contentContainerStyle }: Props) {
+export function Screen({ title, subtitle, headerRight, children, scroll = true, contentContainerStyle, onRefresh }: Props) {
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = () => {
+    if (!onRefresh) return;
+    setRefreshing(true);
+    void onRefresh().finally(() => setRefreshing(false));
+  };
 
   const header = title ? (
     <View style={styles.header}>
@@ -55,7 +63,8 @@ export function Screen({ title, subtitle, headerRight, children, scroll = true, 
         { paddingTop: insets.top + spacing.sm },
         contentContainerStyle,
       ]}
-      keyboardShouldPersistTaps="handled">
+      keyboardShouldPersistTaps="handled"
+      refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={refresh} progressViewOffset={insets.top} /> : undefined}>
       {header}
       {children}
     </ScrollView>

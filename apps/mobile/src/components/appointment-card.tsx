@@ -9,13 +9,15 @@ import { useVideoJoin } from '@/components/video/use-video-join';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { api } from '@/lib/api/endpoints';
 import { dhakaDay, relativeDay, whenLabel, type Appointment } from '@/lib/appointments-store';
-import { doctors, patient } from '@/lib/mock-data';
+import { patient } from '@/lib/mock-data';
+import { USE_MOCK_API } from '@/lib/api/client';
+import { useKnownDoctor } from '@/lib/doctors-store';
 import { radius, spacing } from '@/theme';
 
 /** Highlighted "next appointment" card on the patient home. */
 export function AppointmentCard({ appointment }: { appointment: Appointment }) {
   const { colors } = useAppTheme();
-  const doctor = doctors.find((d) => d.id === appointment.doctorId);
+  const doctor = useKnownDoctor(appointment.doctorId);
   const now = useNow();
   const [joinError, setJoinError] = useState<string | null>(null);
   const call = useVideoJoin(setJoinError);
@@ -28,7 +30,8 @@ export function AppointmentCard({ appointment }: { appointment: Appointment }) {
   // coloured only when the doctor has sent this patient the link (their turn)
   const canJoin = video && !!videoState?.ready;
   const waitLabel = videoState?.queue ? `Serial ${videoState.queue.serial} · waiting` : today ? 'Join on your turn' : `Join on ${relativeDay(appointment.startsAt)}`;
-  const forSomeoneElse = appointment.patientName !== patient.fullName;
+  // real API: a booking for a family member carries its id; the demo compares names
+  const forSomeoneElse = USE_MOCK_API ? appointment.patientName !== patient.fullName : !!appointment.familyMemberId;
   const subtitle = [doctor.specialty, forSomeoneElse ? `for ${appointment.patientName.split(' ')[0]}` : appointment.reason]
     .filter(Boolean)
     .join(' · ');
@@ -124,7 +127,7 @@ export function AppointmentCard({ appointment }: { appointment: Appointment }) {
 /** Small row for the other upcoming appointments under the main card. */
 export function UpcomingRow({ appointment }: { appointment: Appointment }) {
   const { colors } = useAppTheme();
-  const doctor = doctors.find((d) => d.id === appointment.doctorId);
+  const doctor = useKnownDoctor(appointment.doctorId);
   if (!doctor) return null;
   const video = appointment.type === 'video';
 
@@ -146,7 +149,9 @@ export function UpcomingRow({ appointment }: { appointment: Appointment }) {
         </Text>
         <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }} numberOfLines={1}>
           {relativeDay(appointment.startsAt)} · {whenLabel(appointment)}
-          {appointment.patientName !== patient.fullName ? ` · for ${appointment.patientName.split(' ')[0]}` : ''}
+          {(USE_MOCK_API ? appointment.patientName !== patient.fullName : !!appointment.familyMemberId)
+            ? ` · for ${appointment.patientName.split(' ')[0]}`
+            : ''}
         </Text>
       </View>
       <Text variant="labelMedium" style={{ color: appointment.status === 'pending_payment' ? colors.error : colors.primary }}>

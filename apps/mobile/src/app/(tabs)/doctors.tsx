@@ -1,21 +1,25 @@
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Card, Chip, IconButton, Searchbar, Text } from 'react-native-paper';
+import { ActivityIndicator, Button, Card, Chip, IconButton, Searchbar, Text } from 'react-native-paper';
 
 import { DoctorCard } from '@/components/doctor-card';
 import { Icon } from '@/components/icon';
 import { Screen } from '@/components/screen';
 import { useAppTheme } from '@/hooks/use-app-theme';
-import { doctors, specialties } from '@/lib/mock-data';
+import { apiRequest, errorMessage, USE_MOCK_API } from '@/lib/api/client';
+import { doctorsStore } from '@/lib/doctors-store';
+import { doctors, specialties as demoSpecialties, type Doctor } from '@/lib/mock-data';
 import { spacing } from '@/theme';
 
 export default function DoctorsScreen() {
   const { colors } = useAppTheme();
   const [query, setQuery] = useState('');
   const [specialty, setSpecialty] = useState('All');
+  const remote = useRemoteDoctors(query, specialty);
+  const specialties = remote.specialties;
 
-  const results = useMemo(() => {
+  const demoResults = useMemo(() => {
     const q = query.trim().toLowerCase();
     return doctors.filter(
       (d) =>
@@ -23,6 +27,7 @@ export default function DoctorsScreen() {
         (!q || d.name.toLowerCase().includes(q) || d.specialty.toLowerCase().includes(q) || d.hospital.toLowerCase().includes(q)),
     );
   }, [query, specialty]);
+  const results = USE_MOCK_API ? demoResults : remote.doctors;
 
   return (
     <Screen
@@ -71,9 +76,18 @@ export default function DoctorsScreen() {
       </ScrollView>
 
       <View style={styles.list}>
-        <Text variant="labelLarge" style={{ color: colors.onSurfaceVariant }}>
-          {results.length} {results.length === 1 ? 'doctor' : 'doctors'} available
-        </Text>
+        {remote.loading ? (
+          <ActivityIndicator style={styles.empty} />
+        ) : remote.error ? (
+          <View style={styles.empty}>
+            <Text variant="bodyMedium">{remote.error}</Text>
+            <Button onPress={remote.retry}>Try again</Button>
+          </View>
+        ) : (
+          <Text variant="labelLarge" style={{ color: colors.onSurfaceVariant }}>
+            {results.length} {results.length === 1 ? 'doctor' : 'doctors'} available
+          </Text>
+        )}
         {results.map((d) => (
           <DoctorCard
             key={d.id}
@@ -82,7 +96,7 @@ export default function DoctorsScreen() {
             onBook={() => router.push({ pathname: '/doctor/book', params: { id: d.id } })}
           />
         ))}
-        {results.length === 0 ? (
+        {results.length === 0 && !remote.loading && !remote.error ? (
           <View style={styles.empty}>
             <Icon name="account-search-outline" size={40} color={colors.onSurfaceVariant} />
             <Text variant="titleSmall">No doctors match your search</Text>
@@ -94,6 +108,60 @@ export default function DoctorsScreen() {
       </View>
     </Screen>
   );
+}
+
+/**
+ * Real API: GET /specialties for the chips, and GET /doctors for the list (the search
+ * waits until typing pauses). The demo filters the sample doctors instead.
+ */
+function useRemoteDoctors(query: string, specialty: string) {
+  const [names, setNames] = useState<{ id: string; name: string }[]>([]);
+  const [list, setList] = useState<Doctor[]>([]);
+  const [loading, setLoading] = useState(!USE_MOCK_API);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (USE_MOCK_API) return;
+    apiRequest<{ id: string; name: string }[]>('GET', '/specialties').then(setNames, () => undefined);
+  }, []);
+
+  const specialtyId = names.find((s) => s.name === specialty)?.id;
+  useEffect(() => {
+    if (USE_MOCK_API) return;
+    let live = true;
+    const timer = setTimeout(
+      () => {
+        setLoading(true);
+        setError(null);
+        doctorsStore.search(query, specialtyId).then(
+          (found) => {
+            if (!live) return;
+            setList(found);
+            setLoading(false);
+          },
+          (err: unknown) => {
+            if (!live) return;
+            setError(errorMessage(err));
+            setLoading(false);
+          },
+        );
+      },
+      query ? 350 : 0,
+    );
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [query, specialtyId, attempt]);
+
+  return {
+    specialties: USE_MOCK_API ? demoSpecialties : ['All', ...names.map((s) => s.name)],
+    doctors: list,
+    loading: !USE_MOCK_API && loading,
+    error: USE_MOCK_API ? null : error,
+    retry: () => setAttempt((n) => n + 1),
+  };
 }
 
 const styles = StyleSheet.create({

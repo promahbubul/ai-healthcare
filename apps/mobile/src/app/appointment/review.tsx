@@ -13,7 +13,7 @@ import { api } from '@/lib/api/endpoints';
 import type { Localized, MyReview } from '@/lib/api/types';
 import { useAppointments } from '@/lib/appointments-store';
 import { useLocalize } from '@/lib/localize';
-import { doctors } from '@/lib/mock-data';
+import { useKnownDoctor } from '@/lib/doctors-store';
 import { useRequest } from '@/lib/use-request';
 import { radius, spacing } from '@/theme';
 
@@ -35,7 +35,7 @@ export default function ReviewScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { appointments } = useAppointments();
   const appointment = appointments.find((a) => a.id === id);
-  const doctor = doctors.find((d) => d.id === appointment?.doctorId);
+  const doctor = useKnownDoctor(appointment?.doctorId);
   const existing = useRequest(loadMyReview, { auto: [id], deps: [id] });
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');

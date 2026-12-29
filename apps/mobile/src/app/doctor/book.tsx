@@ -1,7 +1,7 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { Avatar, Button, Chip, HelperText, Text, TextInput } from 'react-native-paper';
+import { ActivityIndicator, Avatar, Button, Chip, HelperText, Text, TextInput } from 'react-native-paper';
 
 import { Icon } from '@/components/icon';
 import { Group, SubScreen } from '@/components/sub-screen';
@@ -19,7 +19,9 @@ import {
   useAppointments,
   type Session,
 } from '@/lib/appointments-store';
-import { doctors, familyMembers, patient } from '@/lib/mock-data';
+import { useCurrentUser } from '@/lib/auth-store';
+import { useDoctor, useDoctorSessions } from '@/lib/doctors-store';
+import { useFamily } from '@/lib/family-store';
 import { normalizeEmail, videoEmailError } from '@/lib/video';
 import { radius, spacing } from '@/theme';
 
@@ -35,18 +37,29 @@ export default function BookScreen() {
   // session + day: a session tapped on the doctor's profile; reschedule: move this appointment
   const params = useLocalSearchParams<{ id: string; session?: string; day?: string; reschedule?: string }>();
   const original = params.reschedule ? appointmentsStore.get().appointments.find((a) => a.id === params.reschedule) : undefined;
-  const doctor = doctors.find((d) => d.id === params.id);
+  const { doctor, loading: doctorLoading } = useDoctor(params.id);
   const { appointments } = useAppointments();
+  const sessionsState = useDoctorSessions(params.id);
+  const { members: familyMembers } = useFamily();
+  const me = useCurrentUser();
 
   const days = useMemo(() => bookingDays(), []);
   // only sessions of the same kind when moving a booking
   const sessionsOn = (d: string) =>
     doctor ? sessionsFor(doctor.id, d, new Date(), original?.id).filter((s) => !original || s.type === original.type) : [];
+  const firstOpenDay = () => days.find((d) => sessionsOn(d).some((s) => !s.closed && !s.mine)) ?? days[0];
   const [day, setDay] = useState(() => {
     if (params.day) return params.day;
     if (!doctor) return days[0];
-    return days.find((d) => sessionsOn(d).some((s) => !s.closed && !s.mine)) ?? days[0];
+    return firstOpenDay();
   });
+  // real API: the sessions arrive after the screen opens; start on the first day with places, unless the patient chose one
+  const dayChosen = useRef(!!params.day);
+  useEffect(() => {
+    if (!dayChosen.current && sessionsState.version) setDay(firstOpenDay());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionsState.version]);
+  const [busy, setBusy] = useState(false);
   const [picked, setPicked] = useState<string | null>(params.session ?? null);
   const [forWhom, setForWhom] = useState('self');
   const [reason, setReason] = useState('');
@@ -59,7 +72,7 @@ export default function BookScreen() {
   const sessions = useMemo(
     () => sessionsOn(day),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [doctor, day, appointments],
+    [doctor, day, appointments, sessionsState.version],
   );
   const session = sessions.find((s) => s.id === picked) ?? null;
   const sameSession = !!original && !!session && session.startsAt === original.startsAt;
@@ -67,6 +80,13 @@ export default function BookScreen() {
   const video = session?.type === 'video';
 
   if (!doctor) {
+    if (doctorLoading) {
+      return (
+        <SubScreen>
+          <ActivityIndicator style={styles.loading} />
+        </SubScreen>
+      );
+    }
     return (
       <SubScreen>
         <Text variant="titleMedium">Doctor not found</Text>
@@ -86,6 +106,7 @@ export default function BookScreen() {
   };
 
   const pickDay = (d: string) => {
+    dayChosen.current = true;
     setDay(d);
     setError(null);
     // keep the same weekly session if it is held on the new day too
@@ -98,9 +119,12 @@ export default function BookScreen() {
       return;
     }
     if (original) {
-      const moved = appointmentsStore.reschedule(original.id, { sessionId: session.id, day });
-      if (typeof moved === 'string') setError(moved);
-      else router.back();
+      setBusy(true);
+      void appointmentsStore.reschedule(original.id, { sessionId: session.id, day }).then((moved) => {
+        setBusy(false);
+        if (typeof moved === 'string') setError(moved);
+        else router.back();
+      });
       return;
     }
     if (video && videoEmailError(videoEmail)) {
@@ -109,20 +133,26 @@ export default function BookScreen() {
       return;
     }
     const member = familyMembers.find((m) => m.id === forWhom);
-    const result = appointmentsStore.book({
-      sessionId: session.id,
-      day,
-      reason,
-      patientName: member ? member.name : patient.fullName,
-      videoEmail: video ? normalizeEmail(videoEmail) : undefined,
-    });
-    if (typeof result === 'string') {
-      setError(result);
-      return;
-    }
-    // online visits are paid now; the serial comes with the payment
-    if (result.status === 'pending_payment') router.replace({ pathname: '/appointment/pay', params: { id: result.id } });
-    else router.replace({ pathname: '/doctor/confirmed', params: { appointmentId: result.id } });
+    setBusy(true);
+    void appointmentsStore
+      .book({
+        sessionId: session.id,
+        day,
+        reason,
+        patientName: member ? member.name : me.fullName,
+        ...(member ? { familyMemberId: member.id } : {}),
+        videoEmail: video ? normalizeEmail(videoEmail) : undefined,
+      })
+      .then((result) => {
+        setBusy(false);
+        if (typeof result === 'string') {
+          setError(result);
+          return;
+        }
+        // online visits are paid now; the serial comes with the payment
+        if (result.status === 'pending_payment') router.replace({ pathname: '/appointment/pay', params: { id: result.id } });
+        else router.replace({ pathname: '/doctor/confirmed', params: { appointmentId: result.id } });
+      });
   };
 
   return (
@@ -151,7 +181,7 @@ export default function BookScreen() {
                 {session ? `৳${feeFor(doctor, session.type)}` : '—'}
               </Text>
             </View>
-            <Button mode="contained" icon="check" onPress={confirm} disabled={!bookable} style={styles.flex}>
+            <Button mode="contained" icon="check" onPress={confirm} disabled={!bookable || busy} loading={busy} style={styles.flex}>
               {original ? 'Move my serial' : video ? 'Continue to pay' : 'Take serial'}
             </Button>
           </View>
@@ -247,7 +277,13 @@ export default function BookScreen() {
             )}
           </View>
         ) : null}
-        {sessions.length ? (
+        {sessionsState.loading ? (
+          <ActivityIndicator style={styles.loading} />
+        ) : sessionsState.error && !sessions.length ? (
+          <HelperText type="error" visible style={styles.helper}>
+            {sessionsState.error}
+          </HelperText>
+        ) : sessions.length ? (
           sessions.map((s) => (
             <SessionCard
               key={s.id}
@@ -292,7 +328,7 @@ export default function BookScreen() {
         <>
           <Step n={session && video ? 4 : 3} title="Who is this for?">
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.days}>
-              {[{ id: 'self', name: `Myself (${patient.firstName})` }, ...familyMembers.map((m) => ({ id: m.id, name: `${m.name.split(' ')[0]} · ${m.relation}` }))].map(
+              {[{ id: 'self', name: `Myself (${me.firstName})` }, ...familyMembers.map((m) => ({ id: m.id, name: `${m.name.split(' ')[0]} · ${m.relation}` }))].map(
                 (p) => (
                   <Chip
                     key={p.id}
@@ -449,6 +485,7 @@ function PolicyRow({ icon, text }: { icon: React.ComponentProps<typeof Icon>['na
 }
 
 const styles = StyleSheet.create({
+  loading: { paddingVertical: spacing.xl },
   flex: { flex: 1 },
   bold: { fontWeight: '600' },
   doctorRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },

@@ -11,7 +11,7 @@ import { useAppTheme } from '@/hooks/use-app-theme';
 import { api } from '@/lib/api/endpoints';
 import type { TicketCategory } from '@/lib/api/types';
 import { formatDate, useAppointments } from '@/lib/appointments-store';
-import { doctors } from '@/lib/mock-data';
+import { getDoctor } from '@/lib/doctors-store';
 import {
   BODY_MAX,
   BODY_MIN,
@@ -97,7 +97,7 @@ export default function NewRequestScreen() {
           <ChoiceChips
             options={recent.map((a) => ({
               value: a.id,
-              label: `${doctors.find((d) => d.id === a.doctorId)?.name ?? 'Doctor'} · ${formatDate(a.startsAt).replace(/^\w+, /, '')}`,
+              label: `${getDoctor(a.doctorId)?.name ?? 'Doctor'} · ${formatDate(a.startsAt).replace(/^\w+, /, '')}`,
             }))}
             value={appointmentId}
             onChange={setAppointmentId}

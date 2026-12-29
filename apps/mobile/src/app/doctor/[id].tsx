@@ -1,37 +1,47 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Avatar, Button, Chip, Dialog, Divider, List, Portal, Text } from 'react-native-paper';
+import { ActivityIndicator, Avatar, Button, Chip, Dialog, Divider, List, Portal, Text } from 'react-native-paper';
 
 import { Icon, type IconName } from '@/components/icon';
 import { StatusPill } from '@/components/status-pill';
 import { Group, SubScreen } from '@/components/sub-screen';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { feeFor, formatDate, formatTime, nextOpenSessions, useAppointments, weeklySessions } from '@/lib/appointments-store';
-import { doctors } from '@/lib/mock-data';
+import { useDoctor, useDoctorSessions } from '@/lib/doctors-store';
 import { radius, spacing } from '@/theme';
 
 export default function DoctorProfileScreen() {
   const { colors } = useAppTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const doctor = doctors.find((d) => d.id === id);
+  const { doctor, loading, error } = useDoctor(id);
   const [verifiedOpen, setVerifiedOpen] = useState(false);
   // re-read after a booking so a session that just filled up drops out
   const { appointments } = useAppointments();
+  const sessionsState = useDoctorSessions(id, appointments.length);
 
   const nextSessions = useMemo(
     () => (doctor ? nextOpenSessions(doctor.id, 3).filter((s) => !s.mine) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [doctor, appointments],
+    [doctor, appointments, sessionsState.version],
   );
-  const weekly = doctor ? weeklySessions(doctor.id) : [];
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const weekly = useMemo(() => (doctor ? weeklySessions(doctor.id) : []), [doctor, sessionsState.version]);
+
+  if (!doctor && loading) {
+    return (
+      <SubScreen>
+        <ActivityIndicator style={styles.missing} />
+      </SubScreen>
+    );
+  }
 
   if (!doctor) {
     return (
       <SubScreen>
         <View style={styles.missing}>
           <Icon name="account-question-outline" size={44} color={colors.onSurfaceVariant} />
-          <Text variant="titleMedium">Doctor not found</Text>
+          <Text variant="titleMedium">{error ?? 'Doctor not found'}</Text>
           <Button mode="contained" onPress={() => router.back()}>
             Go back
           </Button>
@@ -92,7 +102,11 @@ export default function DoctorProfileScreen() {
 
       {/* stats */}
       <View style={[styles.stats, { backgroundColor: colors.surface, borderColor: colors.outlineVariant }]}>
-        <Stat icon="star" value={String(doctor.rating)} label={`${doctor.reviews} reviews`} />
+        <Stat
+          icon="star"
+          value={doctor.reviews ? String(doctor.rating) : 'New'}
+          label={doctor.reviews ? `${doctor.reviews} reviews` : 'No reviews yet'}
+        />
         <View style={[styles.statDivider, { backgroundColor: colors.outlineVariant }]} />
         <Stat icon="briefcase-outline" value={`${doctor.experienceYears} yrs`} label="Experience" />
         <View style={[styles.statDivider, { backgroundColor: colors.outlineVariant }]} />
@@ -103,14 +117,18 @@ export default function DoctorProfileScreen() {
         />
       </View>
 
-      <Section title="About">
-        <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
-          {doctor.about}
-        </Text>
-      </Section>
+      {doctor.about ? (
+        <Section title="About">
+          <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
+            {doctor.about}
+          </Text>
+        </Section>
+      ) : null}
 
       <Section title="Next sessions">
-        {nextSessions.length ? (
+        {sessionsState.loading ? (
+          <ActivityIndicator />
+        ) : nextSessions.length ? (
           <View style={styles.wrap}>
             {nextSessions.map((s) => (
               <Chip
@@ -126,7 +144,7 @@ export default function DoctorProfileScreen() {
           </View>
         ) : (
           <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
-            No places left this week.
+            {sessionsState.error ?? 'No places left this week.'}
           </Text>
         )}
       </Section>
@@ -147,20 +165,22 @@ export default function DoctorProfileScreen() {
         ))}
       </Group>
 
-      <Section title="Services">
-        <View style={styles.wrap}>
-          {doctor.services.map((s) => (
-            <Chip key={s} compact style={{ backgroundColor: colors.secondaryContainer }} textStyle={{ color: colors.onSecondaryContainer }}>
-              {s}
-            </Chip>
-          ))}
-        </View>
-      </Section>
+      {doctor.services.length ? (
+        <Section title="Services">
+          <View style={styles.wrap}>
+            {doctor.services.map((s) => (
+              <Chip key={s} compact style={{ backgroundColor: colors.secondaryContainer }} textStyle={{ color: colors.onSecondaryContainer }}>
+                {s}
+              </Chip>
+            ))}
+          </View>
+        </Section>
+      ) : null}
 
       <Group label="Details">
         <List.Item
           title="Languages"
-          description={doctor.languages.join(', ')}
+          description={doctor.languages.join(', ') || 'Bangla'}
           left={(p) => <List.Icon {...p} icon="translate" color={colors.primary} />}
         />
         <Divider />

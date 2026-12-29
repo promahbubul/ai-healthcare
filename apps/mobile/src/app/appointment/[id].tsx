@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Avatar, Button, Dialog, Divider, List, Portal, RadioButton, Text, TextInput } from 'react-native-paper';
+import { ActivityIndicator, Avatar, Button, Dialog, Divider, List, Portal, RadioButton, Text, TextInput } from 'react-native-paper';
 
 import { Icon, type IconName } from '@/components/icon';
 import { StatusPill, type Tone } from '@/components/status-pill';
@@ -27,8 +27,8 @@ import {
   type Appointment,
 } from '@/lib/appointments-store';
 import { api } from '@/lib/api/endpoints';
-import { errorMessage } from '@/lib/api/client';
-import { doctors } from '@/lib/mock-data';
+import { errorMessage, USE_MOCK_API } from '@/lib/api/client';
+import { useDoctor } from '@/lib/doctors-store';
 import { radius, spacing } from '@/theme';
 
 const CANCEL_REASONS = ['I feel better now', 'The time no longer works', 'I booked the wrong doctor', 'I found care elsewhere', 'Other'];
@@ -39,8 +39,23 @@ export default function AppointmentDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { appointments } = useAppointments();
   const appointment = appointments.find((a) => a.id === id);
-  const doctor = doctors.find((d) => d.id === appointment?.doctorId);
+  const { doctor } = useDoctor(appointment?.doctorId);
   const now = useNow();
+  // real API: fetch it fresh when the screen opens (or when it is not in the list yet)
+  const [fetching, setFetching] = useState(!USE_MOCK_API);
+  useEffect(() => {
+    if (USE_MOCK_API || !id) return;
+    void appointmentsStore.refresh(id).finally(() => setFetching(false));
+  }, [id]);
+  // real API: the server keeps the video call's email with the call, not the appointment
+  const needsEmail = !USE_MOCK_API && appointment?.type === 'video' && !appointment.videoEmail;
+  useEffect(() => {
+    if (!needsEmail || !id) return;
+    api.videoState(id).then(
+      (v) => v.email && appointmentsStore.setVideoEmail(id, v.email),
+      () => undefined,
+    );
+  }, [needsEmail, id]);
 
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState(CANCEL_REASONS[0]);
@@ -60,6 +75,13 @@ export default function AppointmentDetailsScreen() {
   const videoState = useVideoState(id, !!queueActive);
 
   if (!appointment || !doctor) {
+    if (fetching) {
+      return (
+        <SubScreen>
+          <ActivityIndicator style={styles.missing} />
+        </SubScreen>
+      );
+    }
     return (
       <SubScreen>
         <View style={styles.missing}>
@@ -94,13 +116,14 @@ export default function AppointmentDetailsScreen() {
   const pay = () => router.push({ pathname: '/appointment/pay', params: { id: appointment.id } });
 
   const doCancel = () => {
-    const err = appointmentsStore.cancel(appointment.id, cancelReason);
     setCancelOpen(false);
-    setSnack(
-      err ??
-        (paid
-          ? `Appointment cancelled. ৳${appointment.payment!.amount} is being refunded${appointment.payment!.method ? ` to your ${appointment.payment!.method}` : ''}.`
-          : 'Appointment cancelled. The place is free for others now.'),
+    void appointmentsStore.cancel(appointment.id, cancelReason).then((err) =>
+      setSnack(
+        err ??
+          (paid
+            ? `Appointment cancelled. ৳${appointment.payment!.amount} is being refunded${appointment.payment!.method ? ` to your ${appointment.payment!.method}` : ''}.`
+            : 'Appointment cancelled. The place is free for others now.'),
+      ),
     );
   };
 
@@ -242,7 +265,8 @@ export default function AppointmentDetailsScreen() {
           descriptionNumberOfLines={2}
           left={(p) => <List.Icon {...p} icon="note-text-outline" color={colors.primary} />}
           right={
-            phase === 'cancelled' || phase === 'completed'
+            // with the real API the reason is set when booking; more goes in the pre-visit questions
+            phase === 'cancelled' || phase === 'completed' || !USE_MOCK_API
               ? undefined
               : () => (
                   <Button

@@ -7,7 +7,7 @@ import { StatusPill } from '@/components/status-pill';
 import { Group, SubScreen } from '@/components/sub-screen';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { formatDate, formatTime, paymentLine, useAppointments, visitEndsAt } from '@/lib/appointments-store';
-import { doctors } from '@/lib/mock-data';
+import { useKnownDoctor } from '@/lib/doctors-store';
 import { spacing } from '@/theme';
 
 export default function BookingConfirmedScreen() {
@@ -15,7 +15,7 @@ export default function BookingConfirmedScreen() {
   const { appointmentId } = useLocalSearchParams<{ appointmentId: string }>();
   const { appointments } = useAppointments();
   const appointment = appointments.find((a) => a.id === appointmentId);
-  const doctor = doctors.find((d) => d.id === appointment?.doctorId);
+  const doctor = useKnownDoctor(appointment?.doctorId);
 
   const home = () => router.dismissTo('/');
 

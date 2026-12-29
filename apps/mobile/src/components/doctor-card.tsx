@@ -37,17 +37,20 @@ export function DoctorCard({ doctor, onPress, onBook }: { doctor: Doctor; onPres
         </View>
 
         <View style={styles.meta}>
-          <Meta icon="star" text={`${doctor.rating} (${doctor.reviews})`} />
+          <Meta icon="star" text={doctor.reviews ? `${doctor.rating} (${doctor.reviews})` : 'New'} />
           <Meta icon="briefcase-outline" text={`${doctor.experienceYears} yrs`} />
           <Meta icon={doctor.video ? 'video-outline' : 'hospital-building'} text={doctor.video ? 'Video' : 'In-person'} />
         </View>
 
         <View style={[styles.footer, { borderTopColor: colors.outlineVariant }]}>
           <View>
+            {/* the real API gives no "next free time" in the list: say where the doctor sees patients */}
             <Text variant="labelSmall" style={{ color: colors.onSurfaceVariant }}>
-              Next available
+              {doctor.nextSlot ? 'Next available' : 'Sees patients'}
             </Text>
-            <Text variant="labelLarge">{doctor.nextSlot}</Text>
+            <Text variant="labelLarge">
+              {doctor.nextSlot || (doctor.video && doctor.clinicVisits ? 'Clinic & online' : doctor.video ? 'Online' : 'At the clinic')}
+            </Text>
           </View>
           <View style={styles.footerRight}>
             <Text variant="titleSmall">৳{doctor.fee}</Text>
