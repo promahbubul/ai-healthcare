@@ -18,6 +18,8 @@ import {
   formatDate,
   formatTime,
   relativeDay,
+  visitEndsAt,
+  whenLabel,
   useAppointments,
   type Appointment,
 } from '@/lib/appointments-store';
@@ -69,6 +71,8 @@ export default function AppointmentDetailsScreen() {
   }
 
   const video = appointment.type === 'video';
+  // online visits booked by day: startsAt is when the session begins
+  const serial = video ? appointment.serial : undefined;
   const start = new Date(appointment.startsAt).getTime();
   const phase = phaseOf(appointment, now);
   const changeable = canChange(appointment, now);
@@ -140,15 +144,17 @@ export default function AppointmentDetailsScreen() {
       <View style={[styles.statusCard, { backgroundColor: colors.surface, borderColor: colors.outlineVariant }]}>
         <StatusPill tone={status.tone} label={status.label} icon={status.icon} />
         <Text variant="headlineSmall" style={styles.bold} accessibilityRole="header">
-          {relativeDay(appointment.startsAt)}, {formatTime(appointment.startsAt)}
+          {relativeDay(appointment.startsAt)}, {serial ? `serial ${serial}` : formatTime(appointment.startsAt)}
         </Text>
         <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
           {phase === 'upcoming'
-            ? `Starts in ${countdown(start - now)}`
+            ? `${serial ? 'Online session starts' : 'Starts'} in ${countdown(start - now)}`
             : phase === 'soon'
-              ? `Starts in ${countdown(start - now)}. Get ready.`
+              ? `${serial ? 'Online session starts' : 'Starts'} in ${countdown(start - now)}. Get ready.`
               : phase === 'now'
-                ? 'Happening now'
+                ? serial
+                  ? 'The doctor is seeing online patients now. Wait for your turn.'
+                  : 'Happening now'
                 : phase === 'completed'
                   ? 'This consultation has ended.'
                   : `Cancelled: ${appointment.cancelReason ?? 'no reason given'}`}
@@ -184,7 +190,14 @@ export default function AppointmentDetailsScreen() {
 
       <Group label="Details">
         <Row icon="calendar-blank-outline" title="Date" value={formatDate(appointment.startsAt)} />
-        <Row icon="clock-outline" title="Time" value={`${formatTime(appointment.startsAt)} – ${formatTime(new Date(start + VISIT_MIN * 60_000).toISOString())} (Bangladesh time)`} />
+        {serial ? (
+          <>
+            <Row icon="clock-outline" title="Online hours" value={`${formatTime(appointment.startsAt)} – ${formatTime(new Date(visitEndsAt(appointment)).toISOString())} (Bangladesh time)`} />
+            <Row icon="ticket-confirmation-outline" title="Serial" value={`${serial} · the doctor sees patients in serial order`} />
+          </>
+        ) : (
+          <Row icon="clock-outline" title="Time" value={`${formatTime(appointment.startsAt)} – ${formatTime(new Date(start + VISIT_MIN * 60_000).toISOString())} (Bangladesh time)`} />
+        )}
         <Row
           icon={video ? 'video-outline' : 'hospital-building'}
           title="Type"
@@ -336,7 +349,7 @@ export default function AppointmentDetailsScreen() {
           <Dialog.Title style={styles.center}>Cancel this appointment?</Dialog.Title>
           <Dialog.Content style={styles.dialogBody}>
             <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
-              {doctor.name}, {formatDate(appointment.startsAt)} at {formatTime(appointment.startsAt)}. No fee is charged.
+              {doctor.name}, {formatDate(appointment.startsAt)}, {whenLabel(appointment)}. No fee is charged.
             </Text>
             <Text variant="labelLarge">Why are you cancelling?</Text>
             <RadioButton.Group value={cancelReason} onValueChange={setCancelReason}>
@@ -384,7 +397,7 @@ type Phase = 'upcoming' | 'soon' | 'now' | 'completed' | 'cancelled';
 function phaseOf(a: Appointment, now: number): Phase {
   if (a.status === 'cancelled') return 'cancelled';
   const start = new Date(a.startsAt).getTime();
-  if (a.status === 'completed' || now >= start + VISIT_MIN * 60_000) return 'completed';
+  if (a.status === 'completed' || now >= visitEndsAt(a)) return 'completed';
   if (now >= start) return 'now';
   if (start - now <= 60 * 60_000) return 'soon';
   return 'upcoming';

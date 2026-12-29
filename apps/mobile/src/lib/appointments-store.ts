@@ -36,6 +36,13 @@ export type Appointment = {
   rescheduledFrom?: string;
   /** video visits: the Google account invited to the Meet (only this one can join) */
   videoEmail?: string;
+  /**
+   * video visits are booked by day, not time: startsAt is when the doctor's online
+   * session begins (everyone waits from then), endsAt when it ends, serial the
+   * patient's place in that day's queue.
+   */
+  serial?: number;
+  endsAt?: string;
 };
 
 export type Hold = { slotId: string; expiresAt: number };
@@ -48,6 +55,17 @@ const hoursByDoctor: Record<string, number[]> = {
   d4: [11, 12, 15, 16],
   d5: [9, 10, 16, 17, 18],
 };
+
+/** online hours in Dhaka time [start, end); kept apart from clinic hours so the two never clash */
+const videoHoursByDoctor: Record<string, [number, number]> = {
+  d1: [13, 15],
+  d2: [19, 21],
+  d3: [13, 15],
+  d4: [18, 20],
+  d5: [13, 15],
+};
+/** the doctor sees one online patient about every 15 minutes */
+export const MINUTES_PER_SERIAL = 15;
 
 const DHAKA_OFFSET_MIN = 6 * 60; // UTC+6, no DST
 
@@ -94,19 +112,20 @@ function seedPastAppointment(): Appointment {
   };
 }
 
-/** demo: an already-booked video follow-up today at 5:30 PM Dhaka time (tomorrow if that has passed) */
+/** demo: an online follow-up today, serial 4 in the 1–3 PM session (tomorrow if it has ended) */
 function seedAppointment(): Appointment {
   const now = new Date();
   const doctor = doctors[0];
-  let startsAt = dhakaTime(dhakaDay(now), 17, 30);
-  if (new Date(startsAt).getTime() < now.getTime()) startsAt = dhakaTime(bookingDays(now)[1], 17, 30);
-  const slotId = `${doctor.id}@${startsAt}`;
-  booked.add(slotId);
+  let day = dhakaDay(now);
+  if (videoSessionTimes(doctor.id, day).endsAt <= now.toISOString()) day = bookingDays(now)[1];
+  const { startsAt, endsAt } = videoSessionTimes(doctor.id, day);
   return {
     id: 'apt_demo1',
     doctorId: doctor.id,
-    slotId,
+    slotId: `${doctor.id}#${day}`,
     startsAt,
+    endsAt,
+    serial: 4,
     type: 'video',
     reason: 'Follow-up: blood pressure',
     patientName: patient.fullName,
@@ -146,6 +165,67 @@ export function slotsFor(doctorId: string, day: string, now = new Date()): Slot[
   return slots;
 }
 
+function videoSessionTimes(doctorId: string, day: string) {
+  const [from, to] = videoHoursByDoctor[doctorId] ?? [13, 15];
+  return { startsAt: dhakaTime(day, from, 0), endsAt: dhakaTime(day, to, 0) };
+}
+
+export type VideoSession = {
+  day: string;
+  /** the doctor's online hours that day; every patient waits from startsAt */
+  startsAt: string;
+  endsAt: string;
+  capacity: number;
+  /** serials already given */
+  taken: number;
+  left: number;
+  /** the serial the next booking gets */
+  nextSerial: number;
+  /** null when bookable, else why not */
+  closed: null | 'ended' | 'full';
+};
+
+/** active online bookings in this store for a doctor and day (the demo's own patients) */
+const ownSerials = (doctorId: string, day: string, exceptId?: string) =>
+  appointments.filter(
+    (a) => a.type === 'video' && a.doctorId === doctorId && a.status !== 'cancelled' && a.id !== exceptId && dhakaDay(new Date(a.startsAt)) === day,
+  );
+
+/**
+ * A doctor's online session on a Dhaka day. Patients pick the day and get the
+ * next serial; the doctor calls them one by one (the API: POST /appointments
+ * { doctorId, date, type: ONLINE }).
+ */
+export function videoSessionFor(doctorId: string, day: string, now = new Date(), exceptId?: string): VideoSession {
+  const { startsAt, endsAt } = videoSessionTimes(doctorId, day);
+  const capacity = Math.round((new Date(endsAt).getTime() - new Date(startsAt).getTime()) / (MINUTES_PER_SERIAL * 60_000));
+  // other patients' serials: a stable number per doctor and day, so it looks the same on every visit
+  const others = hash(`${doctorId}#${day}`) % (capacity + 1);
+  const own = ownSerials(doctorId, day, exceptId).reduce((m, a) => Math.max(m, a.serial ?? 0), 0);
+  const taken = Math.min(capacity, Math.max(others, own));
+  // the last serial must still fit before the session ends
+  const ended = new Date(endsAt).getTime() - MINUTES_PER_SERIAL * 60_000 <= now.getTime();
+  return {
+    day,
+    startsAt,
+    endsAt,
+    capacity,
+    taken,
+    left: capacity - taken,
+    nextSerial: taken + 1,
+    closed: ended ? 'ended' : taken >= capacity ? 'full' : null,
+  };
+}
+
+/** why the patient cannot take a serial with this doctor on this day, or null */
+function serialDenial(doctorId: string, day: string, exceptId?: string): string | null {
+  const session = videoSessionFor(doctorId, day, new Date(), exceptId);
+  if (session.closed === 'ended') return "Today's online session is over. Please choose another date.";
+  if (session.closed === 'full') return 'No serials are left on this day. Please choose another date.';
+  if (ownSerials(doctorId, day, exceptId).length) return 'You already have a serial with this doctor on this day.';
+  return null;
+}
+
 export function findSlot(slotId: string) {
   const [doctorId, startsAt] = slotId.split('@');
   if (!doctorId || !startsAt) return null;
@@ -159,10 +239,13 @@ export function feeFor(doctor: Doctor, type: ConsultationType) {
 /** free reschedule/cancel until this many hours before the start (readme §3.5: cancellation policy) */
 export const CHANGE_CUTOFF_HOURS = 2;
 
-/** can the patient still reschedule or cancel this appointment? */
+/** can the patient still reschedule or cancel this appointment? (online: until 2 hours before the session starts) */
 export function canChange(a: Appointment, now = Date.now()) {
   return a.status === 'confirmed' && new Date(a.startsAt).getTime() - now > CHANGE_CUTOFF_HOURS * 3_600_000;
 }
+
+/** when the visit is over for listing purposes: the end of the online session, or 30 min after an in-person start */
+export const visitEndsAt = (a: Appointment) => (a.endsAt ? new Date(a.endsAt).getTime() : new Date(a.startsAt).getTime() + 30 * 60_000);
 
 function replace(id: string, patch: (a: Appointment) => Appointment) {
   appointments = appointments.map((a) => (a.id === id ? patch(a) : a));
@@ -201,7 +284,42 @@ export const appointmentsStore = {
     hold = null;
     emit();
   },
-  /** confirm the held slot. Returns the appointment, or an error message. */
+  /** take the day's next serial for an online visit. Returns the appointment, or an error message. */
+  bookSerial: (input: {
+    doctorId: string;
+    day: string;
+    reason: string;
+    patientName: string;
+    videoEmail: string;
+  }): Appointment | string => {
+    if (!input.videoEmail) return 'Add the Google account email for the video call.';
+    const doctor = doctors.find((d) => d.id === input.doctorId);
+    if (!doctor?.video) return 'This doctor sees patients in person only.';
+    const denial = serialDenial(doctor.id, input.day);
+    if (denial) return denial;
+    const session = videoSessionFor(doctor.id, input.day);
+    const appointment: Appointment = {
+      id: `apt_${Date.now().toString(36)}`,
+      doctorId: doctor.id,
+      slotId: `${doctor.id}#${input.day}`,
+      startsAt: session.startsAt,
+      endsAt: session.endsAt,
+      serial: session.nextSerial,
+      type: 'video',
+      reason: input.reason.trim(),
+      patientName: input.patientName,
+      fee: feeFor(doctor, 'video'),
+      status: 'confirmed',
+      createdAt: new Date().toISOString(),
+      videoEmail: input.videoEmail,
+    };
+    lastVideoEmail = input.videoEmail;
+    appointments = [appointment, ...appointments];
+    hold = null;
+    emit();
+    return appointment;
+  },
+  /** confirm the held slot (in-person). Returns the appointment, or an error message. */
   book: (input: {
     doctorId: string;
     slotId: string;
@@ -239,22 +357,33 @@ export const appointmentsStore = {
     return appointment;
   },
   /** move a confirmed appointment to the held slot (same doctor). Returns the updated appointment, or an error. */
-  reschedule: (id: string, slotId: string, type: ConsultationType, videoEmail?: string): Appointment | string => {
+  /** move to another held slot (in-person) or another day's queue (video, a new serial at the end). */
+  reschedule: (id: string, to: { slotId: string } | { day: string }, type: ConsultationType, videoEmail?: string): Appointment | string => {
     const current = appointments.find((a) => a.id === id);
     if (!current || !canChange(current)) return `Changes are only possible up to ${CHANGE_CUTOFF_HOURS} hours before the appointment.`;
     const email = videoEmail ?? current.videoEmail;
     if (type === 'video' && !email) return 'Add the Google account email for the video call.';
-    const err = checkHold(slotId);
-    if (err) return err;
     const doctor = doctors.find((d) => d.id === current.doctorId)!;
-    const slot = findSlot(slotId)!;
+    let place: Pick<Appointment, 'slotId' | 'startsAt' | 'endsAt' | 'serial'>;
+    if ('day' in to) {
+      if (type !== 'video') return 'Pick a time for a clinic visit.';
+      if (current.type === 'video' && dhakaDay(new Date(current.startsAt)) === to.day) return 'Choose a different date.';
+      const denial = serialDenial(doctor.id, to.day, current.id);
+      if (denial) return denial;
+      const session = videoSessionFor(doctor.id, to.day, new Date(), current.id);
+      place = { slotId: `${doctor.id}#${to.day}`, startsAt: session.startsAt, endsAt: session.endsAt, serial: session.nextSerial };
+    } else {
+      const err = checkHold(to.slotId);
+      if (err) return err;
+      const slot = findSlot(to.slotId)!;
+      booked.add(slot.id);
+      place = { slotId: slot.id, startsAt: slot.startsAt, endsAt: undefined, serial: undefined };
+    }
     booked.delete(current.slotId);
-    booked.add(slot.id);
     hold = null;
     const updated: Appointment = {
       ...current,
-      slotId: slot.id,
-      startsAt: slot.startsAt,
+      ...place,
       type,
       fee: feeFor(doctor, type),
       rescheduledFrom: current.startsAt,
@@ -286,7 +415,7 @@ export const appointmentsStore = {
 /** confirmed appointments that have not ended yet (30 min visits), soonest first */
 export function upcomingAppointments(list: Appointment[], now = Date.now()) {
   return list
-    .filter((a) => a.status === 'confirmed' && new Date(a.startsAt).getTime() + 30 * 60_000 > now)
+    .filter((a) => a.status === 'confirmed' && visitEndsAt(a) > now)
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 }
 
@@ -300,6 +429,9 @@ const fmt = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB
 const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, hour: 'numeric', minute: '2-digit' });
 
 export const formatTime = (iso: string) => timeFmt.format(new Date(iso));
+/** the time part of an appointment: "5:30 PM", or for an online visit booked by day "Serial 4 · from 1:00 PM" */
+export const whenLabel = (a: Appointment) =>
+  a.type === 'video' && a.serial ? `Serial ${a.serial} · from ${formatTime(a.startsAt)}` : formatTime(a.startsAt);
 /** e.g. "Mon, 21 Dec 2026" */
 export const formatDate = (iso: string) =>
   fmt({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(iso));

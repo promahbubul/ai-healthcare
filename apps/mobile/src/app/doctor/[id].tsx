@@ -7,7 +7,7 @@ import { Icon, type IconName } from '@/components/icon';
 import { StatusPill } from '@/components/status-pill';
 import { Group, SubScreen } from '@/components/sub-screen';
 import { useAppTheme } from '@/hooks/use-app-theme';
-import { bookingDays, feeFor, formatDate, formatTime, slotsFor, useAppointments } from '@/lib/appointments-store';
+import { bookingDays, feeFor, formatDate, formatTime, slotsFor, useAppointments, videoSessionFor } from '@/lib/appointments-store';
 import { doctors } from '@/lib/mock-data';
 import { radius, spacing } from '@/theme';
 
@@ -27,6 +27,9 @@ export default function DoctorProfileScreen() {
       .slice(0, 3);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doctor, appointments]);
+
+  const onlineSession = doctor?.video ? videoSessionFor(doctor.id, bookingDays()[0]) : null;
+  const onlineHours = onlineSession ? `${formatTime(onlineSession.startsAt)} – ${formatTime(onlineSession.endsAt)}` : '';
 
   if (!doctor) {
     return (
@@ -111,7 +114,7 @@ export default function DoctorProfileScreen() {
         </Text>
       </Section>
 
-      <Section title="Next available">
+      <Section title={doctor.video ? 'Next clinic times' : 'Next available'}>
         {nextSlots.length ? (
           <View style={styles.wrap}>
             {nextSlots.map((s) => (
@@ -137,7 +140,8 @@ export default function DoctorProfileScreen() {
         {doctor.video ? (
           <List.Item
             title="Video consultation"
-            description="From home, via secure video call"
+            description={`Pick a date and get a serial · online ${onlineHours}`}
+            descriptionNumberOfLines={2}
             left={(p) => <List.Icon {...p} icon="video-outline" color={colors.primary} />}
             right={() => <Fee amount={feeFor(doctor, 'video')} />}
           />

@@ -5,7 +5,16 @@
  * ⚠️ DEMO DATA ONLY: the drug and medicine content below is a tiny sample to
  * exercise the UI. It is not a clinical reference.
  */
-import { appointmentsStore, bookingDays, slotsFor } from '@/lib/appointments-store';
+import {
+  appointmentsStore,
+  bookingDays,
+  dhakaDay,
+  MINUTES_PER_SERIAL,
+  slotsFor,
+  videoSessionFor,
+  visitEndsAt,
+  type Appointment,
+} from '@/lib/appointments-store';
 import { currentMedicalInfo, currentMedications } from '@/lib/auth-store';
 import { doctors } from '@/lib/mock-data';
 import { detectEmergency } from '@/lib/red-flags';
@@ -603,26 +612,17 @@ export async function replyToTicket(id: string, body: string): Promise<SupportTi
 }
 
 // ───────── Video visits ─────────
-// Demo queue: the doctor sees one online patient every 15 minutes, starting
-// (serial - 1) × 15 minutes before this patient's time, and sends the link to
-// whoever's turn it is. The patient is serial 4 in the demo appointment.
+// Demo queue: online visits are booked by day and each patient has a serial.
+// From the start of the session the doctor sees one patient every 15 minutes
+// and sends the link to whoever's turn it is.
 
-const PER_PATIENT_MIN = 15;
-const VISIT_MINUTES = 30;
-
-function demoSerial(id: string) {
-  if (id === 'apt_demo1') return 4;
-  let h = 0;
-  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return 2 + (h % 5);
-}
-
-function demoQueue(id: string, start: number, now: number): VideoQueue {
-  const serial = demoSerial(id);
-  const sessionStart = start - (serial - 1) * PER_PATIENT_MIN * 60_000;
-  const served = now < sessionStart ? null : Math.floor((now - sessionStart) / (PER_PATIENT_MIN * 60_000)) + 1;
+function demoQueue(a: Appointment, now: number): VideoQueue {
+  const serial = a.serial ?? 1;
+  const sessionStart = new Date(a.startsAt).getTime();
+  const served = now < sessionStart ? null : Math.floor((now - sessionStart) / (MINUTES_PER_SERIAL * 60_000)) + 1;
   const nowServing = served === null ? null : Math.min(served, serial);
-  return { serial, total: serial + 4, nowServing, ahead: Math.max(0, serial - 1 - Math.max(0, (nowServing ?? 1) - 1)) };
+  const total = Math.max(serial, videoSessionFor(a.doctorId, dhakaDay(new Date(a.startsAt))).taken);
+  return { serial, total, nowServing, ahead: Math.max(0, serial - 1 - Math.max(0, (nowServing ?? 1) - 1)) };
 }
 
 function videoAppointment(id: string) {
@@ -635,8 +635,8 @@ function videoView(id: string): VideoState {
   const a = videoAppointment(id);
   const start = new Date(a.startsAt).getTime();
   const now = Date.now();
-  const over = a.status === 'cancelled' || a.status === 'completed' || now >= start + VISIT_MINUTES * 60_000;
-  const queue = a.type === 'video' && !over ? demoQueue(a.id, start, now) : null;
+  const over = a.status === 'cancelled' || a.status === 'completed' || now >= visitEndsAt(a);
+  const queue = a.type === 'video' && !over ? demoQueue(a, now) : null;
   // the doctor has sent this patient the link: it is their turn
   const ready = !!queue && queue.nowServing === queue.serial;
   const blockedBy: VideoState['blockedBy'] =

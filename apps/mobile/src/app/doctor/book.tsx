@@ -19,8 +19,10 @@ import {
   partOfDay,
   slotsFor,
   useAppointments,
+  videoSessionFor,
   type ConsultationType,
   type Slot,
+  type VideoSession,
 } from '@/lib/appointments-store';
 import { doctors, familyMembers, patient } from '@/lib/mock-data';
 import { normalizeEmail, videoEmailError } from '@/lib/video';
@@ -37,8 +39,16 @@ export default function BookScreen() {
   const { hold, appointments } = useAppointments();
 
   const days = useMemo(() => bookingDays(), []);
-  const [day, setDay] = useState(() => (params.slot ? dhakaDay(new Date(params.slot.split('@')[1])) : days[0]));
-  const [type, setType] = useState<ConsultationType>(original?.type ?? (doctor?.video ? 'video' : 'in_person'));
+  const [type, setType] = useState<ConsultationType>(() =>
+    params.slot ? 'in_person' : (original?.type ?? (doctor?.video ? 'video' : 'in_person')),
+  );
+  const [day, setDay] = useState(() => {
+    if (params.slot) return dhakaDay(new Date(params.slot.split('@')[1]));
+    // online: start on the first day whose session is still open (today's may be over)
+    if (doctor && type === 'video') return days.find((d) => !videoSessionFor(doctor.id, d, new Date(), original?.id).closed) ?? days[0];
+    return days[0];
+  });
+  const video = type === 'video';
   const [forWhom, setForWhom] = useState('self');
   const [reason, setReason] = useState('');
   const [videoEmail, setVideoEmail] = useState(() => original?.videoEmail ?? appointmentsStore.lastVideoEmail());
@@ -64,6 +74,13 @@ export default function BookScreen() {
     return out;
   }, [slots]);
   const freeCount = (d: string) => (doctor ? slotsFor(doctor.id, d).filter((s) => s.available).length : 0);
+  // online visits are booked by day: the session that day and the serial the patient would get
+  const session = useMemo(
+    () => (doctor && video ? videoSessionFor(doctor.id, day, new Date(), original?.id) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [doctor, video, day, appointments],
+  );
+  const sameDay = !!original && original.type === 'video' && dhakaDay(new Date(original.startsAt)) === day;
 
   const selectedId = hold?.slotId.startsWith(`${doctor?.id}@`) ? hold.slotId : null;
   const secondsLeft = hold ? Math.max(0, Math.ceil((hold.expiresAt - now) / 1000)) : 0;
@@ -114,27 +131,46 @@ export default function BookScreen() {
     else setNow(Date.now());
   };
 
+  const changeType = (next: ConsultationType) => {
+    setType(next);
+    setError(null);
+    // a held time means nothing for an online visit (it is booked by day)
+    if (next === 'video') appointmentsStore.releaseHold();
+  };
+
   const confirm = () => {
-    if (!selectedId) {
+    if (!video && !selectedId) {
       setError('Pick a time slot first.');
       return;
     }
-    const email = type === 'video' ? normalizeEmail(videoEmail) : undefined;
-    if (type === 'video' && videoEmailError(videoEmail)) {
+    const email = video ? normalizeEmail(videoEmail) : undefined;
+    if (video && videoEmailError(videoEmail)) {
       setEmailTried(true);
       setSnack('Add the Google account email for the video call (step 1).');
       return;
     }
     if (original) {
-      const moved = appointmentsStore.reschedule(original.id, selectedId, type, email);
+      const moved = appointmentsStore.reschedule(original.id, video ? { day } : { slotId: selectedId! }, type, email);
       if (typeof moved === 'string') setError(moved);
       else router.back();
       return;
     }
     const member = familyMembers.find((m) => m.id === forWhom);
+    if (video) {
+      const result = appointmentsStore.bookSerial({
+        doctorId: doctor.id,
+        day,
+        reason,
+        patientName: member ? member.name : patient.fullName,
+        videoEmail: email!,
+      });
+      if (typeof result === 'string') setError(result);
+      else router.replace({ pathname: '/doctor/confirmed', params: { appointmentId: result.id } });
+      return;
+    }
     const result = appointmentsStore.book({
       doctorId: doctor.id,
-      slotId: selectedId,
+      slotId: selectedId!,
       type,
       reason,
       patientName: member ? member.name : patient.fullName,
@@ -150,6 +186,7 @@ export default function BookScreen() {
   const fee = feeFor(doctor, type);
   const mm = Math.floor(secondsLeft / 60);
   const ss = String(secondsLeft % 60).padStart(2, '0');
+  const canConfirm = video ? !!session && !session.closed && !sameDay : !!selectedId;
 
   return (
     <SubScreen
@@ -157,7 +194,18 @@ export default function BookScreen() {
       onDismissSnackbar={() => setSnack(null)}
       footer={
         <View style={styles.footerWrap}>
-          {selectedId ? (
+          {video && session && !session.closed && !sameDay ? (
+            <View style={[styles.hold, { backgroundColor: colors.primaryContainer }]} accessibilityLiveRegion="polite">
+              <Icon name="ticket-confirmation-outline" size={16} color={colors.onPrimaryContainer} />
+              <Text variant="labelMedium" style={{ color: colors.onPrimaryContainer, flex: 1 }}>
+                {formatDate(session.startsAt)} · wait from {formatTime(session.startsAt)}
+              </Text>
+              <Text variant="labelLarge" style={[styles.bold, { color: colors.onPrimaryContainer }]}>
+                Serial {session.nextSerial}
+              </Text>
+            </View>
+          ) : null}
+          {!video && selectedId ? (
             <View style={[styles.hold, { backgroundColor: colors.warningContainer }]} accessibilityLiveRegion="polite">
               <Icon name="timer-sand" size={16} color={colors.onWarning} />
               <Text variant="labelMedium" style={{ color: colors.onWarning, flex: 1 }}>
@@ -177,8 +225,8 @@ export default function BookScreen() {
                 ৳{fee}
               </Text>
             </View>
-            <Button mode="contained" icon="check" onPress={confirm} disabled={!selectedId} style={styles.flex}>
-              {original ? 'Confirm new time' : 'Confirm booking'}
+            <Button mode="contained" icon="check" onPress={confirm} disabled={!canConfirm} style={styles.flex}>
+              {original ? (video ? 'Confirm new date' : 'Confirm new time') : video ? 'Take serial' : 'Confirm booking'}
             </Button>
           </View>
         </View>
@@ -188,7 +236,9 @@ export default function BookScreen() {
         <View style={[styles.current, { backgroundColor: colors.surfaceVariant }]}>
           <Icon name="calendar-clock" size={18} color={colors.onSurfaceVariant} />
           <Text variant="bodyMedium" style={[styles.flex, { color: colors.onSurfaceVariant }]}>
-            Current time: {formatDate(original.startsAt)}, {formatTime(original.startsAt)} for {original.patientName}. Pick a new time below.
+            {original.type === 'video' && original.serial
+              ? `Now: serial ${original.serial} on ${formatDate(original.startsAt)} for ${original.patientName}. Pick a new date below; you get a new serial at the end of that day's queue.`
+              : `Current time: ${formatDate(original.startsAt)}, ${formatTime(original.startsAt)} for ${original.patientName}. Pick a new time below.`}
           </Text>
         </View>
       ) : null}
@@ -209,7 +259,7 @@ export default function BookScreen() {
       <Step n={1} title="Consultation type">
         <SegmentedButtons
           value={type}
-          onValueChange={(v) => setType(v as ConsultationType)}
+          onValueChange={(v) => changeType(v as ConsultationType)}
           buttons={[
             {
               value: 'video',
@@ -239,7 +289,9 @@ export default function BookScreen() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.days}>
           {days.map((d, i) => {
             const label = dayLabel(d, i);
-            const free = freeCount(d);
+            const s = video ? videoSessionFor(doctor.id, d, new Date(), original?.id) : null;
+            const free = s ? (s.closed ? 0 : s.left) : freeCount(d);
+            const freeText = s ? (s.closed === 'ended' ? 'Over' : s.closed ? 'Full' : `${s.left} left`) : free ? `${free} free` : 'Full';
             const active = d === day;
             return (
               <Pressable
@@ -250,7 +302,7 @@ export default function BookScreen() {
                 }}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
-                accessibilityLabel={`${label.weekday} ${label.day} ${label.month}, ${free} slots free`}
+                accessibilityLabel={`${label.weekday} ${label.day} ${label.month}, ${video ? `${free} serials left` : `${free} slots free`}`}
                 style={[
                   styles.day,
                   active
@@ -264,7 +316,7 @@ export default function BookScreen() {
                   {label.day}
                 </Text>
                 <Text variant="labelSmall" style={{ color: active ? colors.onPrimary : free ? colors.primary : colors.onSurfaceVariant }}>
-                  {free ? `${free} free` : 'Full'}
+                  {freeText}
                 </Text>
               </Pressable>
             );
@@ -272,6 +324,16 @@ export default function BookScreen() {
         </ScrollView>
       </Step>
 
+      {video && session ? (
+        <Step n={3} title="Your serial" hint="Bangladesh time (GMT+6)">
+          <SerialCard session={session} sameDay={sameDay} />
+          {error ? (
+            <HelperText type="error" visible style={styles.helper}>
+              {error}
+            </HelperText>
+          ) : null}
+        </Step>
+      ) : (
       <Step n={3} title="Pick a time" hint="Bangladesh time (GMT+6)">
         {slots.some((s) => s.available) ? (
           groups.map((g) => (
@@ -326,6 +388,7 @@ export default function BookScreen() {
           </HelperText>
         )}
       </Step>
+      )}
 
       {original ? null : (
         <>
@@ -369,11 +432,66 @@ export default function BookScreen() {
       <Group label="Before you confirm">
         <View style={styles.policy}>
           <PolicyRow icon="cash" text="Pay at the clinic or after the video call. Online payment is coming soon." />
-          <PolicyRow icon="calendar-refresh" text="Free reschedule or cancel up to 2 hours before the appointment." />
+          <PolicyRow
+            icon="calendar-refresh"
+            text={video ? 'Free change of date or cancel up to 2 hours before the session starts.' : 'Free reschedule or cancel up to 2 hours before the appointment.'}
+          />
           <PolicyRow icon="bell-ring-outline" text="We will remind you 1 day and 30 minutes before." />
         </View>
       </Group>
     </SubScreen>
+  );
+}
+
+/** what taking a serial on the chosen day means: hours, the serial, how the call works */
+function SerialCard({ session, sameDay }: { session: VideoSession; sameDay: boolean }) {
+  const { colors } = useAppTheme();
+  const hours = `${formatTime(session.startsAt)} – ${formatTime(session.endsAt)}`;
+  if (session.closed || sameDay) {
+    const text = sameDay
+      ? 'Your serial is already on this day. Pick another date.'
+      : session.closed === 'ended'
+        ? `Today's online session (${hours}) is over. Pick another date.`
+        : `All ${session.capacity} serials on this day are taken. Pick another date.`;
+    return (
+      <View style={[styles.empty, { backgroundColor: colors.surfaceVariant }]}>
+        <Icon name="calendar-remove-outline" size={28} color={colors.onSurfaceVariant} />
+        <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant, textAlign: 'center' }}>
+          {text}
+        </Text>
+      </View>
+    );
+  }
+  return (
+    <View style={[styles.serialCard, { backgroundColor: colors.primaryContainer }]}>
+      <View style={styles.serialTop}>
+        <View style={styles.flex}>
+          <Text variant="labelMedium" style={{ color: colors.onPrimaryContainer }}>
+            Online hours
+          </Text>
+          <Text variant="titleMedium" style={[styles.bold, { color: colors.onPrimaryContainer }]}>
+            {hours}
+          </Text>
+        </View>
+        <View style={styles.serialNum} accessibilityLabel={`You will get serial ${session.nextSerial}`}>
+          <Text variant="labelMedium" style={{ color: colors.onPrimaryContainer }}>
+            You get
+          </Text>
+          <Text variant="headlineMedium" style={[styles.bold, { color: colors.onPrimaryContainer }]}>
+            #{session.nextSerial}
+          </Text>
+        </View>
+      </View>
+      <Text variant="bodySmall" style={{ color: colors.onPrimaryContainer }}>
+        {session.taken ? `${session.taken} ${session.taken === 1 ? 'patient has' : 'patients have'} a serial already · ` : ''}
+        {session.left} of {session.capacity} left
+      </Text>
+      <View style={styles.serialSteps}>
+        <PolicyRow icon="clock-outline" text={`No time to pick. Be ready from ${formatTime(session.startsAt)}; the doctor sees patients one by one in serial order.`} />
+        <PolicyRow icon="account-clock-outline" text="On the day, the app shows which serial the doctor is seeing now." />
+        <PolicyRow icon="video-outline" text="When it is your turn the doctor sends the Meet link and your Join button turns on." />
+      </View>
+    </View>
   );
 }
 
@@ -438,6 +556,10 @@ const styles = StyleSheet.create({
   slot: { minWidth: 96 },
   slotText: { textAlign: 'center', flex: 1 },
   strike: { textDecorationLine: 'line-through' },
+  serialCard: { padding: spacing.lg, borderRadius: radius.md, gap: spacing.sm },
+  serialTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  serialNum: { alignItems: 'center' },
+  serialSteps: { gap: spacing.sm, marginTop: spacing.xs },
   empty: { alignItems: 'center', gap: spacing.sm, padding: spacing.lg, borderRadius: radius.md },
   reason: { minHeight: 88 },
   policy: { padding: spacing.lg, gap: spacing.md },

@@ -6,7 +6,7 @@ import { Icon } from '@/components/icon';
 import { StatusPill } from '@/components/status-pill';
 import { Group, SubScreen } from '@/components/sub-screen';
 import { useAppTheme } from '@/hooks/use-app-theme';
-import { formatDate, formatTime, useAppointments } from '@/lib/appointments-store';
+import { formatDate, formatTime, useAppointments, visitEndsAt } from '@/lib/appointments-store';
 import { doctors } from '@/lib/mock-data';
 import { spacing } from '@/theme';
 
@@ -34,6 +34,8 @@ export default function BookingConfirmedScreen() {
   }
 
   const video = appointment.type === 'video';
+  const serial = video ? appointment.serial : undefined;
+  const hours = `${formatTime(appointment.startsAt)} – ${formatTime(new Date(visitEndsAt(appointment)).toISOString())}`;
 
   return (
     <SubScreen
@@ -52,11 +54,22 @@ export default function BookingConfirmedScreen() {
           <Icon name="check-circle" size={56} color={colors.good} />
         </View>
         <Text variant="headlineSmall" style={[styles.bold, styles.center]} accessibilityRole="header">
-          Appointment booked
+          {serial ? 'Serial booked' : 'Appointment booked'}
         </Text>
+        {serial ? (
+          <View style={[styles.serial, { backgroundColor: colors.primaryContainer }]} accessibilityLabel={`Your serial is ${serial}`}>
+            <Text variant="labelLarge" style={{ color: colors.onPrimaryContainer }}>
+              Your serial
+            </Text>
+            <Text variant="displaySmall" style={[styles.bold, { color: colors.onPrimaryContainer }]}>
+              {serial}
+            </Text>
+          </View>
+        ) : null}
         <Text variant="bodyMedium" style={[styles.center, { color: colors.onSurfaceVariant }]}>
-          {doctor.name} will see {appointment.patientName.split(' ')[0]} on {formatDate(appointment.startsAt)} at{' '}
-          {formatTime(appointment.startsAt)}.
+          {serial
+            ? `${doctor.name} sees online patients on ${formatDate(appointment.startsAt)}, ${hours}. Be ready from ${formatTime(appointment.startsAt)}; you will be called in serial order.`
+            : `${doctor.name} will see ${appointment.patientName.split(' ')[0]} on ${formatDate(appointment.startsAt)} at ${formatTime(appointment.startsAt)}.`}
         </Text>
         <View style={styles.pillWrap}>
           <StatusPill tone="good" label="Confirmed" />
@@ -78,7 +91,14 @@ export default function BookingConfirmedScreen() {
         />
         <Divider />
         <Row icon="calendar-blank-outline" title="Date" value={formatDate(appointment.startsAt)} />
-        <Row icon="clock-outline" title="Time" value={`${formatTime(appointment.startsAt)} (Bangladesh time)`} />
+        {serial ? (
+          <>
+            <Row icon="clock-outline" title="Online hours" value={`${hours} (Bangladesh time)`} />
+            <Row icon="ticket-confirmation-outline" title="Serial" value={String(serial)} />
+          </>
+        ) : (
+          <Row icon="clock-outline" title="Time" value={`${formatTime(appointment.startsAt)} (Bangladesh time)`} />
+        )}
         <Row
           icon={video ? 'video-outline' : 'hospital-building'}
           title="Type"
@@ -95,14 +115,15 @@ export default function BookingConfirmedScreen() {
           <NextStep icon="bell-ring-outline" text="We will remind you 1 day and 30 minutes before." />
           {video ? (
             <>
-              <NextStep icon="video-outline" text="A Join call button appears on Home 10 minutes before the start." />
+              <NextStep icon="account-clock-outline" text="On the day, Home shows your serial and which serial the doctor is seeing now." />
+              <NextStep icon="video-outline" text="When it is your turn the doctor sends the Meet link: you get a notification and the Join button turns on." />
               <NextStep icon="google" text={`The call is on Google Meet. Sign in with ${appointment.videoEmail ?? 'the email you gave'}: the doctor lets in only that account.`} />
             </>
           ) : (
             <NextStep icon="map-marker-outline" text={`Arrive 15 minutes early at ${doctor.hospital}.`} />
           )}
           <NextStep icon="file-document-outline" text="Keep recent reports ready. You can share them from Records." />
-          <NextStep icon="calendar-refresh" text="Free reschedule or cancel up to 2 hours before." />
+          <NextStep icon="calendar-refresh" text={serial ? 'Free change of date or cancel up to 2 hours before the session starts.' : 'Free reschedule or cancel up to 2 hours before.'} />
         </View>
       </Group>
     </SubScreen>
@@ -146,4 +167,5 @@ const styles = StyleSheet.create({
   nextRow: { flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start' },
   actions: { gap: spacing.xs },
   pillWrap: { alignItems: 'center' },
+  serial: { alignItems: 'center', paddingHorizontal: spacing.xl, paddingVertical: spacing.sm, borderRadius: 16 },
 });

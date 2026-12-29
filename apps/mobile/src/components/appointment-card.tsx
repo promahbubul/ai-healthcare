@@ -8,7 +8,7 @@ import { QueuePanel, useVideoState } from '@/components/video/queue-panel';
 import { useVideoJoin } from '@/components/video/use-video-join';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { api } from '@/lib/api/endpoints';
-import { dhakaDay, formatTime, relativeDay, type Appointment } from '@/lib/appointments-store';
+import { dhakaDay, relativeDay, whenLabel, type Appointment } from '@/lib/appointments-store';
 import { doctors, patient } from '@/lib/mock-data';
 import { radius, spacing } from '@/theme';
 
@@ -48,7 +48,7 @@ export function AppointmentCard({ appointment }: { appointment: Appointment }) {
 
       <View style={[styles.when, { backgroundColor: 'rgba(255,255,255,0.16)' }]}>
         <Row icon="calendar-blank-outline" text={relativeDay(appointment.startsAt)} color={colors.onPrimary} />
-        <Row icon="clock-outline" text={formatTime(appointment.startsAt)} color={colors.onPrimary} />
+        <Row icon="clock-outline" text={whenLabel(appointment)} color={colors.onPrimary} />
         <Row icon={video ? 'video-outline' : 'hospital-building'} text={video ? 'Video' : 'Clinic'} color={colors.onPrimary} />
       </View>
 
@@ -117,7 +117,7 @@ export function UpcomingRow({ appointment }: { appointment: Appointment }) {
     <Pressable
       onPress={() => router.push({ pathname: '/appointment/[id]', params: { id: appointment.id } })}
       accessibilityRole="button"
-      accessibilityLabel={`${doctor.name}, ${relativeDay(appointment.startsAt)} at ${formatTime(appointment.startsAt)}. Open details`}
+      accessibilityLabel={`${doctor.name}, ${relativeDay(appointment.startsAt)}, ${whenLabel(appointment)}. Open details`}
       style={({ pressed }) => [
         styles.row2,
         { backgroundColor: colors.surface, borderColor: colors.outlineVariant, opacity: pressed ? 0.7 : 1 },
@@ -130,7 +130,7 @@ export function UpcomingRow({ appointment }: { appointment: Appointment }) {
           {doctor.name}
         </Text>
         <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }} numberOfLines={1}>
-          {relativeDay(appointment.startsAt)} · {formatTime(appointment.startsAt)}
+          {relativeDay(appointment.startsAt)} · {whenLabel(appointment)}
           {appointment.patientName !== patient.fullName ? ` · for ${appointment.patientName.split(' ')[0]}` : ''}
         </Text>
       </View>
