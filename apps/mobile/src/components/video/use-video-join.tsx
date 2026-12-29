@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { DemoMeetDialog } from '@/components/video/video-email';
 import { errorMessage } from '@/lib/api/client';
 import type { VideoJoin } from '@/lib/api/types';
-import { openMeet } from '@/lib/video';
+import { isDemoMeeting, openUrl } from '@/lib/video';
 
 /**
  * Get the Meet link and open it. `dialog` must be rendered: in demo mode it
@@ -17,7 +17,8 @@ export function useVideoJoin(onError: (message: string) => void) {
     setBusy(true);
     try {
       const r = await getLink();
-      if (!(await openMeet(r.joinUrl))) setDemo(r);
+      if (isDemoMeeting()) setDemo(r);
+      else await openUrl(r.joinUrl);
       return true;
     } catch (e) {
       onError(errorMessage(e));

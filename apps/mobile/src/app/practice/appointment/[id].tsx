@@ -122,7 +122,7 @@ export default function ConsultationScreen() {
         </Card.Content>
       </Card>
 
-      {a.type === 'ONLINE' ? <VideoCallCard key={a.status} appointment={a} onError={setSnack} /> : null}
+      {a.type === 'ONLINE' ? <VideoCallCard key={a.status} appointment={a} onMessage={setSnack} /> : null}
 
       {/* what can be done now (only what the backend allows) */}
       {simple.length || can('complete') || can('cancel') ? (

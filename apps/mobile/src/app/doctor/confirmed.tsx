@@ -96,7 +96,7 @@ export default function BookingConfirmedScreen() {
           {video ? (
             <>
               <NextStep icon="video-outline" text="A Join call button appears on Home 10 minutes before the start." />
-              <NextStep icon="google" text={`The call is on Google Meet. Sign in with ${appointment.videoEmail ?? 'the email you gave'}: only that account is invited.`} />
+              <NextStep icon="google" text={`The call is on Google Meet. Sign in with ${appointment.videoEmail ?? 'the email you gave'}: the doctor lets in only that account.`} />
             </>
           ) : (
             <NextStep icon="map-marker-outline" text={`Arrive 15 minutes early at ${doctor.hospital}.`} />

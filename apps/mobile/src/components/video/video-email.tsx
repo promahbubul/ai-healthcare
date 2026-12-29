@@ -12,14 +12,11 @@ export function VideoEmailField({
   onChange,
   showError,
   label = 'Google account (Gmail)',
-  who = 'you',
 }: {
   value: string;
   onChange: (v: string) => void;
   showError?: boolean;
   label?: string;
-  /** "you" (patient) or "doctor" wording */
-  who?: 'you' | 'doctor';
 }) {
   const error = videoEmailError(value);
   const v = normalizeEmail(value);
@@ -44,11 +41,7 @@ export function VideoEmailField({
       ) : v && !error && !isGmail(v) ? (
         <HelperText type="info">Not a Gmail address: make sure it is a Google account, or you will not be able to join.</HelperText>
       ) : (
-        <HelperText type="info">
-          {who === 'you'
-            ? 'Only this Google account can join the call. Use the one you are signed in with on your phone.'
-            : 'The Google account you will join Meet with. Only you and the patient are invited.'}
-        </HelperText>
+        <HelperText type="info">The doctor lets in only this Google account. Use the one you are signed in with on your phone.</HelperText>
       )}
     </View>
   );
@@ -60,7 +53,6 @@ export function VideoEmailDialog({
   title,
   initial,
   confirmLabel,
-  who,
   note,
   busy,
   error,
@@ -71,7 +63,6 @@ export function VideoEmailDialog({
   title: string;
   initial: string;
   confirmLabel: string;
-  who: 'you' | 'doctor';
   note?: string;
   busy?: boolean;
   error?: string | null;
@@ -103,7 +94,7 @@ export function VideoEmailDialog({
               {note}
             </Text>
           ) : null}
-          <VideoEmailField value={value} onChange={setValue} showError={tried} who={who} />
+          <VideoEmailField value={value} onChange={setValue} showError={tried} />
           {error ? (
             <Text variant="bodySmall" style={{ color: colors.error }}>
               {error}
@@ -133,7 +124,7 @@ export function DemoMeetDialog({ url, email, onDismiss }: { url: string | null; 
         <Dialog.Title style={styles.center}>Google Meet would open now</Dialog.Title>
         <Dialog.Content style={styles.gap}>
           <Text variant="bodyMedium">
-            In the real app this opens the meeting in Google Meet{email ? `, signed in as ${email}` : ''}.
+            In the real app this opens your doctor’s meeting in Google Meet{email ? `. Join as ${email}: the doctor lets in only that account` : ''}.
           </Text>
           <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>
             Demo mode: {url} is not a real meeting.

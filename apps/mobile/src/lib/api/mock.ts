@@ -642,7 +642,7 @@ const BLOCK_MESSAGES: Record<NonNullable<VideoState['blockedBy']>, string> = {
   NOT_CONFIRMED: 'The doctor has not confirmed this appointment yet',
   VISIT_ENDED: 'This visit is over',
   TOO_EARLY: 'The call has not opened yet',
-  CALL_NOT_OPEN: 'The doctor has not opened the call yet. You will get a notification.',
+  CALL_NOT_OPEN: 'The doctor has not started the call yet. You will get a notification.',
 };
 
 export async function joinVideo(appointmentId: string): Promise<VideoJoin> {

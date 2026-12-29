@@ -1,6 +1,6 @@
 /**
- * Video visits happen on Google Meet. Only the two invited Google accounts
- * (doctor and patient) can join without knocking, so the email matters.
+ * Video visits happen on Google Meet. The doctor makes the meeting in their own
+ * Google account and hosts it; they let in only the patient's booking email.
  */
 import { Linking } from 'react-native';
 
@@ -27,15 +27,16 @@ export const BLOCK_TEXT: Record<VideoBlock, string> = {
   NOT_CONFIRMED: 'The appointment is not confirmed yet.',
   VISIT_ENDED: 'This visit is over.',
   TOO_EARLY: 'The call opens 15 minutes before the visit.',
-  CALL_NOT_OPEN: 'Waiting for the doctor to open the call. You will get a notification.',
+  CALL_NOT_OPEN: 'Waiting for the doctor to start the call. You will get a notification.',
 };
 
-/**
- * Open the Meet link (the Meet app if installed, else the browser).
- * Demo mode has no real meetings: returns false so the caller can explain.
- */
-export async function openMeet(url: string): Promise<boolean> {
-  if (USE_MOCK_API) return false;
-  await Linking.openURL(url);
-  return true;
-}
+/** Opens a new meeting in the doctor's Google account (Meet app or browser). */
+export const NEW_MEET_URL = 'https://meet.google.com/new';
+
+export { parseMeetLink } from './meet-link';
+
+/** Open a Meet link (the Meet app if installed, else the browser). */
+export const openUrl = (url: string) => Linking.openURL(url);
+
+/** Patient side: demo meetings are made up, so the caller explains instead of opening. */
+export const isDemoMeeting = () => USE_MOCK_API;

@@ -269,17 +269,19 @@ export type Paginated<T> = { items: T[]; meta: { page: number; pageSize: number;
 /** why joining is not possible now */
 export type VideoBlock = 'NOT_ONLINE' | 'NOT_CONFIRMED' | 'VISIT_ENDED' | 'TOO_EARLY' | 'CALL_NOT_OPEN';
 
-/** GET /appointments/:id/video — each side sees its own email only */
+/** GET /appointments/:id/video */
 export type VideoState = {
   appointmentId: string;
   online: boolean;
-  /** the doctor has opened the call */
+  /** the doctor has given the Meet link */
   ready: boolean;
   opensAt: string;
   blockedBy: VideoBlock | null;
-  email: string | null;
-  /** doctor side only */
-  patientEmailGiven?: boolean;
+  /** patient side: the Google account they join with */
+  email?: string | null;
+  /** doctor side: whom to let in, and the link they gave */
+  patientEmail?: string | null;
+  joinUrl?: string | null;
 };
 
 /** POST /appointments/:id/video/join */

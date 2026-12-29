@@ -82,7 +82,7 @@ export default function AppointmentDetailsScreen() {
       // keep the local list in step (the demo server already updated it)
       appointmentsStore.setVideoEmail(appointment.id, email);
       setEmailOpen(false);
-      setSnack('Saved. Only this Google account is invited now.');
+      setSnack('Saved. The doctor will let in this Google account.');
     } catch (e) {
       setEmailError(errorMessage(e));
     } finally {
@@ -251,7 +251,7 @@ export default function AppointmentDetailsScreen() {
           <List.Item
             title={appointment.videoEmail ?? 'No email yet'}
             titleStyle={appointment.videoEmail ? styles.bold : { color: colors.error }}
-            description="Google Meet: only this account can join. Sign in with it on your phone."
+            description="Google Meet: the doctor lets in only this account. Sign in with it on your phone."
             descriptionNumberOfLines={2}
             left={(p) => <List.Icon {...p} icon="google" color={colors.primary} />}
             right={() => (
@@ -311,7 +311,6 @@ export default function AppointmentDetailsScreen() {
         title="Google account for the call"
         initial={appointment.videoEmail ?? appointmentsStore.lastVideoEmail()}
         confirmLabel="Save"
-        who="you"
         busy={emailBusy}
         error={emailError}
         onDismiss={() => setEmailOpen(false)}
