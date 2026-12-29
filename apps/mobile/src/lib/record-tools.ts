@@ -79,7 +79,47 @@ const DEMO_EXPLANATION = (lang: 'EN' | 'BN'): ReportExplanation => ({
   disclaimer: 'This is general health information, not a diagnosis. Please see a doctor for advice about your situation.',
 });
 
+/** consent management: one doctor and the records they can see */
+export type DoctorAccess = {
+  doctor: { id: string | null; fullName: string; specialty: string | null };
+  since: string;
+  records: { shareId: string; recordId: string; title: string; recordType: string; expiresAt: string | null; createdAt: string }[];
+};
+
 export const recordTools = {
+  /** every doctor who can see any of the patient's records now */
+  allShares: async (): Promise<DoctorAccess[]> => {
+    if (!USE_MOCK_API) return apiRequest<DoctorAccess[]>('GET', '/medical-records/shares');
+    const titles = new Map(recordsStore.get().records.map((r) => [r.id, r]));
+    const byDoctor = new Map<string, DoctorAccess>();
+    for (const [recordId, list] of demoShares) {
+      for (const s of list.filter((x) => x.active)) {
+        const key = s.doctor.id ?? s.doctor.fullName;
+        const entry = byDoctor.get(key) ?? { doctor: { ...s.doctor, specialty: null }, since: s.createdAt, records: [] };
+        if (s.createdAt < entry.since) entry.since = s.createdAt;
+        const rec = titles.get(recordId);
+        entry.records.push({ shareId: s.id, recordId, title: rec?.title ?? 'Record', recordType: rec?.recordType ?? 'OTHER', expiresAt: s.expiresAt, createdAt: s.createdAt });
+        byDoctor.set(key, entry);
+      }
+    }
+    return [...byDoctor.values()];
+  },
+
+  /** stop sharing every record with one doctor */
+  revokeDoctor: async (doctorId: string): Promise<void> => {
+    if (USE_MOCK_API) {
+      const at = new Date().toISOString();
+      for (const [recordId, list] of demoShares) {
+        const next = list.map((s) => (s.active && s.doctor.id === doctorId ? { ...s, active: false, revokedAt: at } : s));
+        demoShares.set(recordId, next);
+        recordsStore.patch(recordId, { activeShares: countActive(next) });
+      }
+      return;
+    }
+    await apiRequest('POST', '/medical-records/shares/revoke', { doctorId });
+    await recordsStore.reload();
+  },
+
   shares: async (recordId: string): Promise<RecordShare[]> =>
     USE_MOCK_API ? (demoShares.get(recordId) ?? []) : apiRequest<RecordShare[]>('GET', `/medical-records/${enc(recordId)}/shares`),
 

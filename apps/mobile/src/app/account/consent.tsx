@@ -1,29 +1,48 @@
-import { useEffect, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Avatar, Button, Dialog, Divider, List, Portal, Switch, Text } from 'react-native-paper';
+import { ActivityIndicator, Avatar, Button, Dialog, Divider, List, Portal, Switch, Text } from 'react-native-paper';
 
 import { DisclaimerBanner } from '@/components/disclaimer-banner';
 import { Group, SubScreen } from '@/components/sub-screen';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { aiApi } from '@/lib/api/ai';
 import { errorMessage, USE_MOCK_API } from '@/lib/api/client';
-import { doctors } from '@/lib/mock-data';
+import { recordTools, type DoctorAccess } from '@/lib/record-tools';
+import { shortDate } from '@/lib/records-store';
 import { spacing } from '@/theme';
 
-type Access = { id: string; name: string; specialty: string; initials: string; granted: string; on: boolean };
+const initialsOf = (name: string) =>
+  name
+    .replace(/^Dr\.?\s*/i, '')
+    .split(/\s+/)
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
 
+/**
+ * Consent management: the doctors who can see the patient's records right now
+ * (shares across all records, GET /medical-records/shares), stop sharing with one
+ * doctor at once (POST /medical-records/shares/revoke), and the AI consent.
+ */
 export default function ConsentScreen() {
   const { colors } = useAppTheme();
-  const [access, setAccess] = useState<Access[]>(
-    doctors.slice(0, 3).map((d, i) => ({
-      id: d.id,
-      name: d.name,
-      specialty: d.specialty,
-      initials: d.initials,
-      granted: ['28 Nov 2026', '15 Sep 2026', '02 Oct 2026'][i],
-      on: i !== 2,
-    })),
-  );
+  const [access, setAccess] = useState<DoctorAccess[] | null>(null);
+  const [accessError, setAccessError] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState(false);
+
+  const loadAccess = useCallback(() => {
+    recordTools.allShares().then(
+      (list) => {
+        setAccess(list);
+        setAccessError(null);
+      },
+      (err: unknown) => setAccessError(errorMessage(err)),
+    );
+  }, []);
+  // shares may change on a record screen: read again whenever this screen shows
+  useFocusEffect(loadAccess);
   const [aiUse, setAiUse] = useState<boolean | null>(USE_MOCK_API ? true : null);
   const [aiBusy, setAiBusy] = useState(false);
 
@@ -54,41 +73,89 @@ export default function ConsentScreen() {
       },
     );
   };
-  const [confirm, setConfirm] = useState<Access | null>(null);
+  const [confirm, setConfirm] = useState<DoctorAccess | null>(null);
   const [snack, setSnack] = useState<string | null>(null);
 
-  const set = (id: string, on: boolean) => setAccess((a) => a.map((x) => (x.id === id ? { ...x, on } : x)));
+  const withdraw = async () => {
+    const target = confirm;
+    if (!target?.doctor.id) return;
+    setRevoking(true);
+    try {
+      await recordTools.revokeDoctor(target.doctor.id);
+      setSnack(`${target.doctor.fullName} can no longer see your records`);
+      loadAccess();
+    } catch (err) {
+      setSnack(errorMessage(err));
+    } finally {
+      setRevoking(false);
+      setConfirm(null);
+    }
+  };
 
   return (
     <SubScreen snackbar={snack} onDismissSnackbar={() => setSnack(null)}>
       <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant }}>
-        Choose which doctors can see your medical records. You can withdraw access any time; it takes effect
-        immediately.
+        Doctors see only the records you share with them, until the date you chose. You can stop sharing any time; it
+        takes effect immediately. To share a record, open it in Records.
       </Text>
 
       <Group label="Doctors with access">
-        {access.map((a, i) => (
-          <View key={a.id}>
+        {access === null && !accessError ? <ActivityIndicator style={styles.loading} /> : null}
+        {accessError ? (
+          <List.Item
+            title="Could not load"
+            description={accessError}
+            left={(p) => <List.Icon {...p} icon="alert-circle-outline" color={colors.error} />}
+            right={(p) => <List.Icon {...p} icon="refresh" />}
+            onPress={loadAccess}
+          />
+        ) : null}
+        {access?.length === 0 ? (
+          <List.Item
+            title="No doctor can see your records"
+            description="Open a record in Records and tap Share with a doctor"
+            left={(p) => <List.Icon {...p} icon="shield-lock-outline" color={colors.primary} />}
+            right={(p) => <List.Icon {...p} icon="chevron-right" />}
+            onPress={() => router.navigate('/records')}
+          />
+        ) : null}
+        {access?.map((a, i) => (
+          <View key={a.doctor.id ?? a.doctor.fullName}>
             {i > 0 ? <Divider /> : null}
-            <List.Item
-              title={a.name}
-              description={`${a.specialty} · ${a.on ? `since ${a.granted}` : 'Access withdrawn'}`}
+            <List.Accordion
+              title={a.doctor.fullName}
+              description={[
+                a.doctor.specialty,
+                `${a.records.length} ${a.records.length === 1 ? 'record' : 'records'} · since ${shortDate(a.since)}`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              descriptionNumberOfLines={2}
               left={() => (
-                <Avatar.Text size={40} label={a.initials} style={[styles.avatar, { backgroundColor: colors.primaryContainer }]} color={colors.onPrimaryContainer} />
-              )}
-              right={() => (
-                <Switch
-                  value={a.on}
-                  accessibilityLabel={`Record access for ${a.name}`}
-                  onValueChange={(v) => {
-                    if (v) {
-                      set(a.id, true);
-                      setSnack(`${a.name} can see your records`);
-                    } else setConfirm(a);
-                  }}
+                <Avatar.Text
+                  size={40}
+                  label={initialsOf(a.doctor.fullName)}
+                  style={[styles.avatar, { backgroundColor: colors.primaryContainer }]}
+                  color={colors.onPrimaryContainer}
                 />
-              )}
-            />
+              )}>
+              {a.records.map((r) => (
+                <List.Item
+                  key={r.shareId}
+                  title={r.title}
+                  description={r.expiresAt ? `Until ${shortDate(r.expiresAt)}` : 'No end date'}
+                  left={(p) => <List.Icon {...p} icon="file-document-outline" />}
+                  onPress={() => router.push({ pathname: '/records/[id]', params: { id: r.recordId } })}
+                />
+              ))}
+              {a.doctor.id ? (
+                <View style={styles.revokeRow}>
+                  <Button mode="outlined" icon="shield-off-outline" textColor={colors.error} onPress={() => setConfirm(a)}>
+                    Stop sharing with this doctor
+                  </Button>
+                </View>
+              ) : null}
+            </List.Accordion>
           </View>
         ))}
       </Group>
@@ -111,21 +178,14 @@ export default function ConsentScreen() {
           <Dialog.Title style={styles.center}>Withdraw access?</Dialog.Title>
           <Dialog.Content>
             <Text variant="bodyMedium">
-              {confirm?.name} will no longer see your records. Past consultation notes they wrote stay in your history.
+              {confirm?.doctor.fullName} will no longer see {confirm?.records.length === 1 ? 'the record' : `the ${confirm?.records.length} records`}{' '}
+              you shared. Notes and prescriptions they wrote for you stay in your history.
             </Text>
           </Dialog.Content>
           <Dialog.Actions>
             <Button onPress={() => setConfirm(null)}>Cancel</Button>
-            <Button
-              textColor={colors.error}
-              onPress={() => {
-                if (confirm) {
-                  set(confirm.id, false);
-                  setSnack(`Access withdrawn from ${confirm.name}`);
-                }
-                setConfirm(null);
-              }}>
-              Withdraw
+            <Button textColor={colors.error} onPress={() => void withdraw()} loading={revoking} disabled={revoking}>
+              Stop sharing
             </Button>
           </Dialog.Actions>
         </Dialog>
@@ -136,5 +196,7 @@ export default function ConsentScreen() {
 
 const styles = StyleSheet.create({
   avatar: { marginLeft: spacing.sm },
+  loading: { margin: spacing.lg },
+  revokeRow: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md, alignItems: 'flex-start' },
   center: { textAlign: 'center' },
 });
