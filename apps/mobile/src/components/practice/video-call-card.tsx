@@ -82,7 +82,7 @@ export function VideoCallCard({ appointment: a, onMessage }: { appointment: Doct
             </Text>
             {v.queue ? (
               <Text variant="labelMedium" style={{ color: colors.primary }}>
-                Serial {v.queue.serial} of {v.queue.total} today
+                Serial {v.queue.serial} of {v.queue.total} in this session
                 {v.queue.nowServing && v.queue.nowServing !== v.queue.serial ? ` · now with ${v.queue.nowServing}` : ''}
               </Text>
             ) : null}
