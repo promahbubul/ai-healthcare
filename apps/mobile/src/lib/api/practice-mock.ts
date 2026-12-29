@@ -236,33 +236,23 @@ const DEFAULT_WEEK: DemoRule[] = [
 ];
 
 /**
- * Today is built around the moment the app opens, so the demo always has something going on:
- * a clinic session that has just ended (one patient still waiting), an online session running
- * now (a serial queue), and an evening clinic session later. Near midnight the ones that do
- * not fit are left out.
+ * Today's demo sessions: a morning clinic (one patient seen, one still waiting), the online
+ * session 4–7 PM with a serial queue of nine (serial 1 is being seen), and an evening clinic.
  */
 const DEMO_NOW = Date.now();
 const DHAKA_OFFSET = 6 * HOUR;
 const todayKey = new Date(DEMO_NOW + DHAKA_OFFSET).toISOString().slice(0, 10);
 const todayWeekday = new Date(DEMO_NOW + DHAKA_OFFSET).getUTCDay();
 const todayStartMs = Date.parse(`${todayKey}T00:00:00+06:00`);
-const nowMinute = Math.floor((DEMO_NOW - todayStartMs) / MIN);
-const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const toMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 
 type DemoSession = { startMs: number; endMs: number };
-const LAST_MINUTE = 23 * 60 + 59;
-const onlineStart = Math.max(0, Math.floor((nowMinute - 30) / 60) * 60);
-const onlineEnd = Math.min(onlineStart + 180, LAST_MINUTE);
 const todayRules: DemoRule[] = [
-  ...(onlineStart >= 60
-    ? [{ weekday: todayWeekday, startTime: hhmm(Math.max(0, onlineStart - 180)), endTime: hhmm(onlineStart), type: 'IN_PERSON' as const, maxPatients: 25 }]
-    : []),
-  { weekday: todayWeekday, startTime: hhmm(onlineStart), endTime: hhmm(onlineEnd), type: 'ONLINE', maxPatients: 25 },
-  ...(onlineEnd + 240 <= LAST_MINUTE
-    ? [{ weekday: todayWeekday, startTime: hhmm(onlineEnd + 60), endTime: hhmm(onlineEnd + 240), type: 'IN_PERSON' as const, maxPatients: 30 }]
-    : []),
+  { weekday: todayWeekday, startTime: '10:00', endTime: '13:00', type: 'IN_PERSON', maxPatients: 25 },
+  { weekday: todayWeekday, startTime: '16:00', endTime: '19:00', type: 'ONLINE', maxPatients: 25 },
+  { weekday: todayWeekday, startTime: '20:00', endTime: '23:00', type: 'IN_PERSON', maxPatients: 30 },
 ];
+const onlineStart = toMinutes('16:00');
 
 const sessionOf = (r: DemoRule, dayStartMs: number): DemoSession => ({
   startMs: dayStartMs + toMinutes(r.startTime) * MIN,
@@ -411,6 +401,24 @@ const patients: DemoPatient[] = [
       latestMetrics: [],
     },
   },
+  // six more who booked today's online session
+  ...(
+    [
+      ['pt_5', 'Fatema Akter', 34, 'female', 'A+'],
+      ['pt_6', 'Mizanur Rahman', 48, 'male', 'B+'],
+      ['pt_7', 'Sharmin Sultana', 26, 'female', 'O+'],
+      ['pt_8', 'Habibur Rahman', 67, 'male', 'AB+'],
+      ['pt_9', 'Ayesha Siddika', 39, 'female', null],
+      ['pt_10', 'Tanvir Hasan', 31, 'male', 'O-'],
+    ] as const
+  ).map(([id, fullName, age, sex, bloodGroup]) => ({
+    id,
+    fullName,
+    age,
+    sex,
+    bloodGroup,
+    chart: { allergies: [], conditions: [], medications: [], latestMetrics: [] },
+  })),
 ];
 
 const patientById = (id: string) => patients.find((p) => p.id === id);
@@ -468,28 +476,30 @@ function serialBooking(patientId: string, s: DemoSession, status: ApptStatus, ty
   });
 }
 
-const clinicEarlier = todaySession('IN_PERSON', true);
+const clinicEarlier = todaySession('IN_PERSON', true)!;
 const onlineNow = todaySession('ONLINE', false)!;
-const clinicLater = todaySession('IN_PERSON', false);
+const clinicLater = todaySession('IN_PERSON', false)!;
 const laterOnline = nextWeekSession('ONLINE');
 
 const pastSugar = appt('pt_1', now0 - 10 * DAY, 'COMPLETED', 'IN_PERSON', 'High sugar on home test');
 const pastBp = appt('pt_2', now0 - 2 * DAY, 'COMPLETED', 'IN_PERSON', 'Headache and high BP');
 
 const appointments: Appt[] = [
-  // this morning's clinic: one seen, one still waiting (the session ran over)
-  ...(clinicEarlier
-    ? [
-        serialBooking('pt_3', clinicEarlier, 'COMPLETED', 'IN_PERSON', 'Itchy rash on both arms'),
-        serialBooking('pt_2', clinicEarlier, 'CHECKED_IN', 'IN_PERSON', 'Blood pressure follow-up', { checkedInAt: iso(now0 - 40 * MIN) }),
-      ]
-    : [appt('pt_2', now0 + 10 * MIN, 'CHECKED_IN', 'IN_PERSON', 'Blood pressure follow-up')]),
-  // the online session running now: serial 1 is being seen, 2 and 3 wait for the link
+  // this morning's clinic: one seen, one still waiting
+  serialBooking('pt_3', clinicEarlier, 'COMPLETED', 'IN_PERSON', 'Itchy rash on both arms'),
+  serialBooking('pt_2', clinicEarlier, 'CHECKED_IN', 'IN_PERSON', 'Blood pressure follow-up', { checkedInAt: iso(now0 - 40 * MIN) }),
+  // the online session 4–7 PM: serial 1 is being seen, 2–9 wait for the link
   serialBooking('pt_1', onlineNow, 'IN_PROGRESS', 'ONLINE', 'Fever and cough for 3 days'),
   serialBooking('pt_4', onlineNow, 'CONFIRMED', 'ONLINE', 'Cough not getting better'),
   serialBooking('pt_2', onlineNow, 'CONFIRMED', 'ONLINE', 'Question about BP medicine'),
-  // this evening's clinic (or the next clinic day, late at night)
-  serialBooking('pt_4', clinicLater ?? nextWeekSession('IN_PERSON'), 'CONFIRMED', 'IN_PERSON', 'Breathlessness at night'),
+  serialBooking('pt_5', onlineNow, 'CONFIRMED', 'ONLINE', 'Burning when passing urine'),
+  serialBooking('pt_6', onlineNow, 'CONFIRMED', 'ONLINE', 'Chest tightness after climbing stairs'),
+  serialBooking('pt_7', onlineNow, 'CONFIRMED', 'ONLINE', 'Migraine twice a week'),
+  serialBooking('pt_8', onlineNow, 'CONFIRMED', 'ONLINE', 'Knee pain, hard to walk'),
+  serialBooking('pt_9', onlineNow, 'CONFIRMED', 'ONLINE', 'Feeling tired, hair falling'),
+  serialBooking('pt_10', onlineNow, 'CONFIRMED', 'ONLINE', 'Acid reflux after meals'),
+  // this evening's clinic
+  serialBooking('pt_4', clinicLater, 'CONFIRMED', 'IN_PERSON', 'Breathlessness at night'),
   // the next online day
   serialBooking('pt_3', laterOnline, 'CONFIRMED', 'ONLINE', 'Follow-up for rash'),
   serialBooking('pt_2', laterOnline, 'CANCELLED', 'ONLINE', 'Routine check', { cancellationReason: 'Patient travelling', cancelledAt: rec(1) }),
@@ -526,6 +536,12 @@ const PATIENT_EMAILS: Record<string, string> = {
   pt_2: 'karim.uddin@gmail.com',
   pt_3: 'nusrat.jahan@gmail.com',
   pt_4: 'abdul.malek@gmail.com',
+  pt_5: 'fatema.akter@gmail.com',
+  pt_6: 'mizanur.rahman@gmail.com',
+  pt_7: 'sharmin.sultana@gmail.com',
+  pt_8: 'habibur.rahman@gmail.com',
+  pt_9: 'ayesha.siddika@gmail.com',
+  pt_10: 'tanvir.hasan@gmail.com',
 };
 const videos = new Map<string, { patientEmail: string; joinUrl: string | null; linkSetAt: number | null }>();
 for (const a of appointments) {
