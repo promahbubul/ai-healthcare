@@ -279,9 +279,24 @@ export type VideoState = {
   blockedBy: VideoBlock | null;
   /** patient side: the Google account they join with */
   email?: string | null;
+  /** the doctor's online queue that day (numbers only) */
+  queue: VideoQueue | null;
   /** doctor side: whom to let in, and the link they gave */
   patientEmail?: string | null;
   joinUrl?: string | null;
+  /** doctor side: the next patient still waiting without a link */
+  next?: { appointmentId: string; serial: number; patientName: string } | null;
+  /** doctor side: the link sent most recently today, to reuse */
+  lastLink?: string | null;
+};
+
+export type VideoQueue = {
+  serial: number;
+  total: number;
+  /** serial being seen now; null between patients */
+  nowServing: number | null;
+  /** waiting patients booked before this one */
+  ahead: number;
 };
 
 /** POST /appointments/:id/video/join */

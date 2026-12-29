@@ -3,10 +3,10 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Avatar, Button, Dialog, Divider, List, Portal, RadioButton, Text, TextInput } from 'react-native-paper';
 
-import { JOIN_OPENS_MIN } from '@/components/appointment-card';
 import { Icon, type IconName } from '@/components/icon';
 import { StatusPill, type Tone } from '@/components/status-pill';
 import { Group, SubScreen } from '@/components/sub-screen';
+import { QueuePanel, useVideoState } from '@/components/video/queue-panel';
 import { useVideoJoin } from '@/components/video/use-video-join';
 import { VideoEmailDialog } from '@/components/video/video-email';
 import { useAppTheme } from '@/hooks/use-app-theme';
@@ -14,6 +14,7 @@ import {
   appointmentsStore,
   canChange,
   CHANGE_CUTOFF_HOURS,
+  dhakaDay,
   formatDate,
   formatTime,
   relativeDay,
@@ -45,6 +46,13 @@ export default function AppointmentDetailsScreen() {
   const [emailBusy, setEmailBusy] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
   const call = useVideoJoin(setSnack);
+  // online visits are a queue on the day: show the serial and turn Join on when the doctor calls
+  const queueActive =
+    appointment?.type === 'video' &&
+    appointment.status === 'confirmed' &&
+    dhakaDay(new Date(appointment.startsAt)) === dhakaDay(new Date(now)) &&
+    phaseOf(appointment, now) !== 'completed';
+  const videoState = useVideoState(id, !!queueActive);
 
   if (!appointment || !doctor) {
     return (
@@ -64,8 +72,13 @@ export default function AppointmentDetailsScreen() {
   const start = new Date(appointment.startsAt).getTime();
   const phase = phaseOf(appointment, now);
   const changeable = canChange(appointment, now);
-  const joinOpensAt = start - JOIN_OPENS_MIN * 60_000;
-  const canJoin = video && phase !== 'cancelled' && now >= joinOpensAt && now < start + VISIT_MIN * 60_000;
+  // coloured only when the doctor has sent this patient the link; grey while waiting
+  const canJoin = video && !!videoState?.ready;
+  const joinLabel = canJoin
+    ? 'Join video call'
+    : videoState?.queue
+      ? `Waiting · your serial ${videoState.queue.serial}`
+      : `Join opens on ${relativeDay(appointment.startsAt) === 'Today' ? 'your turn' : relativeDay(appointment.startsAt)}`;
   const status = statusView[phase];
 
   const doCancel = () => {
@@ -111,11 +124,11 @@ export default function AppointmentDetailsScreen() {
         ) : video ? (
           <Button
             mode="contained"
-            icon={canJoin ? 'video' : 'clock-time-four-outline'}
+            icon={canJoin ? 'video' : 'account-clock-outline'}
             disabled={!canJoin || call.busy}
             loading={call.busy}
             onPress={() => void call.join(() => api.joinVideo(appointment.id))}>
-            {canJoin ? 'Join video call' : `Join opens at ${formatTime(new Date(joinOpensAt).toISOString())}`}
+            {joinLabel}
           </Button>
         ) : (
           <Button mode="contained" icon="map-marker-outline" onPress={() => setSnack(`${doctor.hospital}: maps open in the full app`)}>
@@ -140,6 +153,7 @@ export default function AppointmentDetailsScreen() {
                   ? 'This consultation has ended.'
                   : `Cancelled: ${appointment.cancelReason ?? 'no reason given'}`}
         </Text>
+        {videoState?.queue ? <QueuePanel state={videoState} /> : null}
         {appointment.rescheduledFrom && phase !== 'cancelled' ? (
           <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>
             Moved from {formatDate(appointment.rescheduledFrom)}, {formatTime(appointment.rescheduledFrom)}

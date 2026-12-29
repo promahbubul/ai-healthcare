@@ -401,6 +401,9 @@ const appointments: Appt[] = [
   appt('pt_2', now0 - 2 * DAY, 'COMPLETED', 'IN_PERSON', 'Headache and high BP'),
   appt('pt_4', now0 - 30 * DAY, 'COMPLETED', 'ONLINE', 'Cough with wheeze'),
   appt('pt_2', now0 + 2 * DAY, 'CANCELLED', 'ONLINE', 'Routine check', { cancellationReason: 'Patient travelling', cancelledAt: rec(1) }),
+  // more online patients today, so a queue forms behind the one being seen
+  appt('pt_4', now0 + 25 * MIN, 'CONFIRMED', 'ONLINE', 'Cough not getting better'),
+  appt('pt_2', now0 + 50 * MIN, 'CONFIRMED', 'ONLINE', 'Question about BP medicine'),
 ];
 
 // a little history so the past visits look real
@@ -427,9 +430,9 @@ const PATIENT_EMAILS: Record<string, string> = {
   pt_3: 'nusrat.jahan@gmail.com',
   pt_4: 'abdul.malek@gmail.com',
 };
-const videos = new Map<string, { patientEmail: string; joinUrl: string | null }>();
+const videos = new Map<string, { patientEmail: string; joinUrl: string | null; linkSetAt: number | null }>();
 for (const a of appointments) {
-  if (a.type === 'ONLINE') videos.set(a.id, { patientEmail: PATIENT_EMAILS[a.patientId], joinUrl: null });
+  if (a.type === 'ONLINE') videos.set(a.id, { patientEmail: PATIENT_EMAILS[a.patientId], joinUrl: null, linkSetAt: null });
 }
 
 const CALL_STATUSES: ApptStatus[] = ['CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS'];
@@ -438,15 +441,58 @@ function videoDenial(a: Appt): VideoState['blockedBy'] {
   if (a.type !== 'ONLINE') return 'NOT_ONLINE';
   if (a.status === 'REQUESTED') return 'NOT_CONFIRMED';
   if (!CALL_STATUSES.includes(a.status)) return 'VISIT_ENDED';
-  if (Date.now() < new Date(a.startsAt).getTime() - START_EARLY_MINUTES * MIN) return 'TOO_EARLY';
+  // a queue: the doctor may call someone early, any time that day
+  if (dhakaDay(Date.now()) < dhakaDay(new Date(a.startsAt).getTime())) return 'TOO_EARLY';
   return null;
+}
+
+/** the doctor's online visits that day, in booking order (cancelled left out) */
+function dayQueue(a: Appt) {
+  const day = dhakaDay(new Date(a.startsAt).getTime());
+  return mine()
+    .filter((x) => x.type === 'ONLINE' && x.status !== 'CANCELLED' && dhakaDay(new Date(x.startsAt).getTime()) === day)
+    .sort((x, y) => x.startsAt.localeCompare(y.startsAt) || x.createdAt.localeCompare(y.createdAt));
+}
+
+function queueOf(a: Appt) {
+  const q = dayQueue(a);
+  const index = q.findIndex((x) => x.id === a.id);
+  if (index < 0) return null;
+  let serving: { serial: number; at: number } | null = null;
+  q.forEach((x, i) => {
+    const v = videos.get(x.id);
+    if (v?.joinUrl && v.linkSetAt !== null && CALL_STATUSES.includes(x.status) && (!serving || v.linkSetAt >= serving.at)) serving = { serial: i + 1, at: v.linkSetAt };
+  });
+  const waiting: ApptStatus[] = ['REQUESTED', 'CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS'];
+  return {
+    serial: index + 1,
+    total: q.length,
+    nowServing: (serving as { serial: number } | null)?.serial ?? null,
+    ahead: q.slice(0, index).filter((x) => waiting.includes(x.status)).length,
+  };
+}
+
+function nextOf(a: Appt) {
+  const q = dayQueue(a);
+  const index = q.findIndex((x) => x.id === a.id);
+  const order = [...q.slice(index + 1), ...q.slice(0, Math.max(index, 0))];
+  const next = order.find((x) => (x.status === 'CONFIRMED' || x.status === 'CHECKED_IN') && !videos.get(x.id)?.joinUrl);
+  return next ? { appointmentId: next.id, serial: q.indexOf(next) + 1, patientName: patientById(next.patientId)!.fullName } : null;
+}
+
+function lastLinkOf(a: Appt) {
+  const sent = dayQueue(a)
+    .map((x) => videos.get(x.id))
+    .filter((v): v is NonNullable<typeof v> => !!v?.joinUrl && v.linkSetAt !== null)
+    .sort((x, y) => y.linkSetAt! - x.linkSetAt!);
+  return sent[0]?.joinUrl ?? null;
 }
 
 const VIDEO_MESSAGES: Record<NonNullable<VideoState['blockedBy']>, string> = {
   NOT_ONLINE: 'This is an in-person visit',
   NOT_CONFIRMED: 'Confirm the appointment first',
   VISIT_ENDED: 'This visit is over',
-  TOO_EARLY: `The call opens ${START_EARLY_MINUTES} minutes before the visit`,
+  TOO_EARLY: 'You can send the link on the day of the visit',
   CALL_NOT_OPEN: 'The doctor has not given the link yet',
 };
 
@@ -456,10 +502,13 @@ function videoView(a: Appt): VideoState {
     appointmentId: a.id,
     online: a.type === 'ONLINE',
     ready: !!v?.joinUrl,
-    opensAt: iso(new Date(a.startsAt).getTime() - START_EARLY_MINUTES * MIN),
+    opensAt: iso(Date.parse(`${dhakaDay(new Date(a.startsAt).getTime())}T00:00:00+06:00`)),
     blockedBy: videoDenial(a),
+    queue: a.type === 'ONLINE' ? queueOf(a) : null,
     patientEmail: v?.patientEmail ?? null,
     joinUrl: v?.joinUrl ?? null,
+    next: a.type === 'ONLINE' ? nextOf(a) : null,
+    lastLink: a.type === 'ONLINE' ? lastLinkOf(a) : null,
   };
 }
 
@@ -477,7 +526,10 @@ export async function setVideoLink(appointmentId: string, link: string): Promise
   if (!v) throw conflict('PATIENT_EMAIL_MISSING', 'The patient has not given an email for the video call yet');
   const joinUrl = parseMeetLink(link);
   if (!joinUrl) throw new ApiError(400, 'VALIDATION_ERROR', 'Paste a Google Meet link, like https://meet.google.com/abc-defg-hij');
-  v.joinUrl = joinUrl;
+  if (v.joinUrl !== joinUrl) {
+    v.joinUrl = joinUrl;
+    v.linkSetAt = Date.now();
+  }
   return videoView(a);
 }
 
@@ -491,7 +543,9 @@ function allowed(a: Appt, now = Date.now()): ApptAction[] {
   if (['REQUESTED', 'CONFIRMED', 'CHECKED_IN'].includes(s) && !ended) out.push('cancel');
   if (s === 'REQUESTED' && toStart > 0) out.push('confirm');
   if (s === 'CONFIRMED' && toStart <= CHECK_IN_OPENS_MINUTES && !ended) out.push('checkIn');
-  if ((s === 'CONFIRMED' || s === 'CHECKED_IN') && toStart <= START_EARLY_MINUTES) out.push('start');
+  // online visits are a queue: the doctor may start one any time that day
+  const sameDayOnline = a.type === 'ONLINE' && dhakaDay(now) >= dhakaDay(new Date(a.startsAt).getTime());
+  if ((s === 'CONFIRMED' || s === 'CHECKED_IN') && (toStart <= START_EARLY_MINUTES || sameDayOnline)) out.push('start');
   if (s === 'IN_PROGRESS') out.push('complete');
   if (s === 'CONFIRMED' && -toStart >= NO_SHOW_AFTER_MINUTES) out.push('noShow');
   if (s === 'IN_PROGRESS' || s === 'COMPLETED') out.push('addNote');

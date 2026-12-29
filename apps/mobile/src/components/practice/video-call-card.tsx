@@ -1,3 +1,4 @@
+import { router, type Href } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Button, Card, HelperText, Text, TextInput } from 'react-native-paper';
@@ -8,15 +9,17 @@ import { errorMessage } from '@/lib/api/client';
 import { formatTime } from '@/lib/appointments-store';
 import { practiceApi } from '@/lib/api/practice';
 import type { DoctorAppointment } from '@/lib/api/practice-types';
+import type { VideoState } from '@/lib/api/types';
 import { useOnFocus } from '@/lib/practice';
 import { useRequest } from '@/lib/use-request';
 import { NEW_MEET_URL, openUrl, parseMeetLink } from '@/lib/video';
 import { radius, spacing } from '@/theme';
 
 /**
- * Online visits on Google Meet. The doctor makes the meeting in their own Google
- * account, pastes the link here (the patient is notified), and hosts the call,
- * letting in only the patient's booking email.
+ * Online visits on Google Meet, run as a queue. The doctor makes a meeting in
+ * their own Google account and sends its link to each patient when it is their
+ * turn (the same meeting can be reused all session); they host the call and let
+ * in only that patient's booking email. Waiting patients see their serial.
  */
 export function VideoCallCard({ appointment: a, onMessage }: { appointment: DoctorAppointment; onMessage: (m: string) => void }) {
   const { colors } = useAppTheme();
@@ -32,7 +35,9 @@ export function VideoCallCard({ appointment: a, onMessage }: { appointment: Doct
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const v = state.data;
-  if (a.type !== 'ONLINE' || !v || v.blockedBy === 'VISIT_ENDED' || v.blockedBy === 'NOT_ONLINE') return null;
+  if (a.type !== 'ONLINE' || !v || v.blockedBy === 'NOT_ONLINE') return null;
+  // this visit is over: offer the next patient in the queue
+  if (v.blockedBy === 'VISIT_ENDED') return v.next ? <NextPatient next={v.next} /> : null;
 
   const blocked = v.blockedBy === 'TOO_EARLY' || v.blockedBy === 'NOT_CONFIRMED';
   const showForm = !blocked && (!v.joinUrl || editing);
@@ -47,13 +52,14 @@ export function VideoCallCard({ appointment: a, onMessage }: { appointment: Doct
     setSaveError(null);
   };
 
-  const save = async () => {
+  /** send the typed link, or `reuse` (today's meeting) */
+  const save = async (reuse?: string) => {
     setTried(true);
-    if (linkError) return;
+    if (!reuse && linkError) return;
     setSaving(true);
     setSaveError(null);
     try {
-      setData(await practiceApi.setVideoLink(a.id, link));
+      setData(await practiceApi.setVideoLink(a.id, reuse ?? link));
       cancelEdit();
       onMessage('Link sent. The patient can join now.');
     } catch (e) {
@@ -74,6 +80,12 @@ export function VideoCallCard({ appointment: a, onMessage }: { appointment: Doct
             <Text variant="titleMedium" style={styles.bold}>
               Video call · Google Meet
             </Text>
+            {v.queue ? (
+              <Text variant="labelMedium" style={{ color: colors.primary }}>
+                Serial {v.queue.serial} of {v.queue.total} today
+                {v.queue.nowServing && v.queue.nowServing !== v.queue.serial ? ` · now with ${v.queue.nowServing}` : ''}
+              </Text>
+            ) : null}
             <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>
               {blocked
                 ? v.blockedBy === 'NOT_CONFIRMED'
@@ -81,7 +93,7 @@ export function VideoCallCard({ appointment: a, onMessage }: { appointment: Doct
                   : `You can start the call from ${formatTime(v.opensAt)}.`
                 : v.ready
                   ? 'The patient has the link and can join.'
-                  : 'Make a Meet link in your Google account and send it here.'}
+                  : 'Send the Meet link when it is this patient’s turn.'}
             </Text>
           </View>
         </View>
@@ -105,6 +117,16 @@ export function VideoCallCard({ appointment: a, onMessage }: { appointment: Doct
 
         {showForm ? (
           <View style={styles.gap}>
+            {v.lastLink && v.lastLink !== v.joinUrl ? (
+              <>
+                <Button mode="contained" icon="send" loading={saving} disabled={saving || !v.patientEmail} onPress={() => void save(v.lastLink!)}>
+                  Send today’s meeting link
+                </Button>
+                <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>
+                  {v.lastLink.replace('https://', '')} · same meeting as the last patient. Or make a new one:
+                </Text>
+              </>
+            ) : null}
             <View style={styles.step}>
               <Text variant="labelLarge" style={[styles.stepNum, { color: colors.primary }]}>
                 1
@@ -147,7 +169,12 @@ export function VideoCallCard({ appointment: a, onMessage }: { appointment: Doct
                   Keep current link
                 </Button>
               ) : null}
-              <Button mode="contained" icon="send" loading={saving} disabled={saving || !v.patientEmail} onPress={() => void save()}>
+              <Button
+                mode={v.lastLink && v.lastLink !== v.joinUrl ? 'outlined' : 'contained'}
+                icon="send"
+                loading={saving}
+                disabled={saving || !v.patientEmail}
+                onPress={() => void save()}>
                 Send to patient
               </Button>
             </View>
@@ -174,6 +201,48 @@ export function VideoCallCard({ appointment: a, onMessage }: { appointment: Doct
             </Text>
           </View>
         ) : null}
+
+        {v.next ? <NextPatient next={v.next} compact /> : null}
+      </Card.Content>
+    </Card>
+  );
+}
+
+/** The next online patient still waiting: open their consultation to send them the link. */
+function NextPatient({ next, compact }: { next: NonNullable<VideoState['next']>; compact?: boolean }) {
+  const { colors } = useAppTheme();
+  const go = () => router.push(`/practice/appointment/${next.appointmentId}` as Href);
+  if (compact) {
+    return (
+      <View style={[styles.rowBetween, styles.nextRow, { borderTopColor: colors.outlineVariant }]}>
+        <Text variant="bodySmall" style={[styles.flex, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
+          Next: serial {next.serial} · {next.patientName}
+        </Text>
+        <Button compact icon="arrow-right" contentStyle={styles.reverse} onPress={go}>
+          Open
+        </Button>
+      </View>
+    );
+  }
+  return (
+    <Card mode="outlined" style={{ borderColor: colors.primary, backgroundColor: colors.surface }}>
+      <Card.Content style={styles.gap}>
+        <View style={styles.row}>
+          <View style={[styles.badge, { backgroundColor: colors.primaryContainer }]}>
+            <Icon name="account-arrow-right-outline" size={22} color={colors.onPrimaryContainer} />
+          </View>
+          <View style={styles.flex}>
+            <Text variant="labelMedium" style={{ color: colors.primary }}>
+              Next online patient · serial {next.serial}
+            </Text>
+            <Text variant="titleMedium" style={styles.bold}>
+              {next.patientName}
+            </Text>
+          </View>
+        </View>
+        <Button mode="contained" icon="video-outline" onPress={go}>
+          Call next patient
+        </Button>
       </Card.Content>
     </Card>
   );
@@ -189,5 +258,7 @@ const styles = StyleSheet.create({
   stepNum: { width: 16, paddingTop: spacing.md, textAlign: 'center' },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap', gap: spacing.sm },
   badge: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  nextRow: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.sm },
+  reverse: { flexDirection: 'row-reverse' },
   note: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm, borderRadius: radius.sm },
 });

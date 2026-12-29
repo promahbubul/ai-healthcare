@@ -39,6 +39,7 @@ import type {
   Urgency,
   VideoJoin,
   VideoState,
+  VideoQueue,
 } from './types';
 
 const wait = (ms = 700) => new Promise((r) => setTimeout(r, ms));
@@ -602,11 +603,27 @@ export async function replyToTicket(id: string, body: string): Promise<SupportTi
 }
 
 // ───────── Video visits ─────────
-// Demo: the doctor "opens" the call 10 minutes before the start, as a real doctor would.
+// Demo queue: the doctor sees one online patient every 15 minutes, starting
+// (serial - 1) × 15 minutes before this patient's time, and sends the link to
+// whoever's turn it is. The patient is serial 4 in the demo appointment.
 
-const VIDEO_OPENS_MIN = 15;
-const DOCTOR_OPENS_MIN = 10;
+const PER_PATIENT_MIN = 15;
 const VISIT_MINUTES = 30;
+
+function demoSerial(id: string) {
+  if (id === 'apt_demo1') return 4;
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return 2 + (h % 5);
+}
+
+function demoQueue(id: string, start: number, now: number): VideoQueue {
+  const serial = demoSerial(id);
+  const sessionStart = start - (serial - 1) * PER_PATIENT_MIN * 60_000;
+  const served = now < sessionStart ? null : Math.floor((now - sessionStart) / (PER_PATIENT_MIN * 60_000)) + 1;
+  const nowServing = served === null ? null : Math.min(served, serial);
+  return { serial, total: serial + 4, nowServing, ahead: Math.max(0, serial - 1 - Math.max(0, (nowServing ?? 1) - 1)) };
+}
 
 function videoAppointment(id: string) {
   const a = appointmentsStore.get().appointments.find((x) => x.id === id);
@@ -619,15 +636,18 @@ function videoView(id: string): VideoState {
   const start = new Date(a.startsAt).getTime();
   const now = Date.now();
   const over = a.status === 'cancelled' || a.status === 'completed' || now >= start + VISIT_MINUTES * 60_000;
-  const ready = a.type === 'video' && !over && now >= start - DOCTOR_OPENS_MIN * 60_000;
+  const queue = a.type === 'video' && !over ? demoQueue(a.id, start, now) : null;
+  // the doctor has sent this patient the link: it is their turn
+  const ready = !!queue && queue.nowServing === queue.serial;
   const blockedBy: VideoState['blockedBy'] =
     a.type !== 'video' ? 'NOT_ONLINE' : over ? 'VISIT_ENDED' : a.status === 'requested' ? 'NOT_CONFIRMED' : ready ? null : 'CALL_NOT_OPEN';
   return {
     appointmentId: a.id,
     online: a.type === 'video',
     ready,
-    opensAt: new Date(start - VIDEO_OPENS_MIN * 60_000).toISOString(),
+    opensAt: new Date(Date.parse(`${new Date(start + 6 * 3_600_000).toISOString().slice(0, 10)}T00:00:00+06:00`)).toISOString(),
     blockedBy,
+    queue,
     email: a.videoEmail ?? null,
   };
 }
@@ -642,7 +662,7 @@ const BLOCK_MESSAGES: Record<NonNullable<VideoState['blockedBy']>, string> = {
   NOT_CONFIRMED: 'The doctor has not confirmed this appointment yet',
   VISIT_ENDED: 'This visit is over',
   TOO_EARLY: 'The call has not opened yet',
-  CALL_NOT_OPEN: 'The doctor has not started the call yet. You will get a notification.',
+  CALL_NOT_OPEN: 'It is not your turn yet. You will get a notification when the doctor calls you.',
 };
 
 export async function joinVideo(appointmentId: string): Promise<VideoJoin> {

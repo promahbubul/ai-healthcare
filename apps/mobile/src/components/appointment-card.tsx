@@ -4,15 +4,13 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Avatar, Button, Text } from 'react-native-paper';
 
 import { Icon, type IconName } from '@/components/icon';
+import { QueuePanel, useVideoState } from '@/components/video/queue-panel';
 import { useVideoJoin } from '@/components/video/use-video-join';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { api } from '@/lib/api/endpoints';
-import { formatTime, relativeDay, type Appointment } from '@/lib/appointments-store';
+import { dhakaDay, formatTime, relativeDay, type Appointment } from '@/lib/appointments-store';
 import { doctors, patient } from '@/lib/mock-data';
 import { radius, spacing } from '@/theme';
-
-/** the Join button opens this many minutes before a video consultation */
-export const JOIN_OPENS_MIN = 10;
 
 /** Highlighted "next appointment" card on the patient home. */
 export function AppointmentCard({ appointment }: { appointment: Appointment }) {
@@ -21,12 +19,14 @@ export function AppointmentCard({ appointment }: { appointment: Appointment }) {
   const now = useNow();
   const [joinError, setJoinError] = useState<string | null>(null);
   const call = useVideoJoin(setJoinError);
+  const today = dhakaDay(new Date(appointment.startsAt)) === dhakaDay(new Date(now));
+  const videoState = useVideoState(appointment.id, appointment.type === 'video' && appointment.status === 'confirmed' && today);
   if (!doctor) return null;
 
   const video = appointment.type === 'video';
-  const start = new Date(appointment.startsAt).getTime();
-  const joinOpensAt = start - JOIN_OPENS_MIN * 60_000;
-  const canJoin = video && now >= joinOpensAt;
+  // coloured only when the doctor has sent this patient the link (their turn)
+  const canJoin = video && !!videoState?.ready;
+  const waitLabel = videoState?.queue ? `Serial ${videoState.queue.serial} · waiting` : today ? 'Join on your turn' : `Join on ${relativeDay(appointment.startsAt)}`;
   const forSomeoneElse = appointment.patientName !== patient.fullName;
   const subtitle = [doctor.specialty, forSomeoneElse ? `for ${appointment.patientName.split(' ')[0]}` : appointment.reason]
     .filter(Boolean)
@@ -52,6 +52,8 @@ export function AppointmentCard({ appointment }: { appointment: Appointment }) {
         <Row icon={video ? 'video-outline' : 'hospital-building'} text={video ? 'Video' : 'Clinic'} color={colors.onPrimary} />
       </View>
 
+      {videoState?.queue ? <QueuePanel state={videoState} tone="onPrimary" /> : null}
+
       <View style={styles.actions}>
         {canJoin ? (
           <Button
@@ -69,13 +71,10 @@ export function AppointmentCard({ appointment }: { appointment: Appointment }) {
             Join call
           </Button>
         ) : video ? (
-          <View
-            style={[styles.locked, { backgroundColor: 'rgba(255,255,255,0.16)' }]}
-            accessible
-            accessibilityLabel={`Join call opens at ${formatTime(new Date(joinOpensAt).toISOString())}`}>
-            <Icon name="clock-time-four-outline" size={16} color={colors.onPrimary} />
+          <View style={[styles.locked, { backgroundColor: 'rgba(255,255,255,0.16)' }]} accessible accessibilityLabel={`${waitLabel}. Join turns on when the doctor calls you.`}>
+            <Icon name="account-clock-outline" size={16} color={colors.onPrimary} />
             <Text variant="labelLarge" style={{ color: colors.onPrimary }}>
-              Join at {formatTime(new Date(joinOpensAt).toISOString())}
+              {waitLabel}
             </Text>
           </View>
         ) : null}
