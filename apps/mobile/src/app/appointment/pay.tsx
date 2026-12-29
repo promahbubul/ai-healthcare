@@ -11,7 +11,7 @@ import { errorMessage, USE_MOCK_API } from '@/lib/api/client';
 import {
   appointmentsStore,
   awaitingPayment,
-  CHANGE_CUTOFF_HOURS,
+  CHANGE_CUTOFF_LABEL,
   formatDate,
   formatTime,
   PAYMENT_MINUTES,
@@ -204,9 +204,9 @@ export default function PayScreen() {
 
       <Group label="Refunds">
         <View style={styles.rules}>
-          <Rule icon="cash-refund" text={`Cancel up to ${CHANGE_CUTOFF_HOURS} hours before the session starts: full refund.`} />
+          <Rule icon="cash-refund" text={`Cancel up to ${CHANGE_CUTOFF_LABEL} before the session starts: full refund.`} />
           <Rule icon="account-cancel-outline" text="The doctor cancels or does not see you: full refund." />
-          <Rule icon="clock-alert-outline" text={`Cancelling later than ${CHANGE_CUTOFF_HOURS} hours before, or missing your turn: no refund.`} />
+          <Rule icon="clock-alert-outline" text={`Cancelling later than ${CHANGE_CUTOFF_LABEL} before, or missing your turn: no refund.`} />
           <Rule icon="bank-transfer" text="Refunds go back to the account you paid from, usually within 7–10 working days." />
         </View>
       </Group>

@@ -72,7 +72,7 @@ const terms: LegalDoc = {
       bullets: [
         'Doctors see patients in sessions (for example 4 PM – 7 PM), one by one in serial order. You choose a date and session, not an exact time. Each session takes a set number of patients; when it is full, choose another date or session.',
         'Be ready from the start of your session. For a clinic visit, arrive in time for your serial. For an online visit, the app shows which serial is being seen and turns on your Join button when the doctor calls you.',
-        'You can change the date or cancel for free up to 2 hours before your session starts. A paid online visit cancelled in that time is refunded in full (section 6).',
+        'You can change the date or cancel for free up to 60 minutes before your session starts. A paid online visit cancelled in that time is refunded in full (section 6).',
         'A doctor may need to cancel or move a session, for example because of an emergency. We will tell you in the app as soon as we know, and you can book another date.',
         'Write the reason for your visit honestly. Only your doctor sees it.',
       ],
@@ -91,13 +91,13 @@ const terms: LegalDoc = {
       heading: '6. Refunds for online visits',
       body: ['You do not need to ask for a refund in these cases. You get the full amount back when:'],
       bullets: [
-        'you cancel up to 2 hours before your session starts;',
+        'you cancel up to 60 minutes before your session starts;',
         'the doctor or our team cancels your visit;',
         'the doctor does not see you in the session;',
         'your payment arrives after the place was released, after the session filled up, or for a visit already paid, or the gateway flags it for a security check.',
       ],
       after: [
-        'There is no refund if you cancel later than 2 hours before the session starts, or if the doctor calls you and you do not join.',
+        'There is no refund if you cancel later than 60 minutes before the session starts, or if the doctor calls you and you do not join.',
         'Refunds go back to the account you paid from. Banks and wallets usually take 7–10 working days to show them.',
         'If something about a payment looks wrong, contact us through Help & support with your booking ID.',
       ],

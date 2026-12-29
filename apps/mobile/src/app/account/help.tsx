@@ -13,7 +13,7 @@ const faqs = [
   { q: 'How do I pay?', a: 'Online visits are paid in the app when you book, with bKash, Nagad, Rocket or a card, on the secure SSLCommerz page. Pay within 15 minutes to keep your place; your serial is given once paid. Clinic visits are paid at the clinic.' },
   { q: 'Is the AI assistant a doctor?', a: 'No. It gives general health information from approved sources. It cannot diagnose or prescribe. Always follow your doctor’s advice.' },
   { q: 'Who can see my medical records?', a: 'Only you, and doctors you give consent to. Manage this in Profile → Consent management.' },
-  { q: 'How do I get a refund for a cancelled appointment?', a: 'You do not need to ask. A paid online visit is refunded in full when you cancel up to 2 hours before the session, or when the doctor cancels or does not see you. The money goes back to the account you paid from, usually within 7–10 working days. Cancelling later, or missing your turn, is not refunded.' },
+  { q: 'How do I get a refund for a cancelled appointment?', a: 'You do not need to ask. A paid online visit is refunded in full when you cancel up to 60 minutes before the session, or when the doctor cancels or does not see you. The money goes back to the account you paid from, usually within 7–10 working days. Cancelling later, or missing your turn, is not refunded.' },
 ];
 
 export default function HelpScreen() {

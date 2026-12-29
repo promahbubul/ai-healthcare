@@ -14,7 +14,8 @@ import {
   appointmentsStore,
   awaitingPayment,
   canChange,
-  CHANGE_CUTOFF_HOURS,
+  CHANGE_CUTOFF_LABEL,
+  CHANGE_CUTOFF_MINUTES,
   dhakaDay,
   formatDate,
   formatTime,
@@ -354,8 +355,8 @@ export default function AppointmentDetailsScreen() {
           </View>
           <Text variant="bodySmall" style={[styles.center, { color: colors.onSurfaceVariant }]}>
             {changeable
-              ? `Free to reschedule or cancel until ${formatTime(new Date(start - CHANGE_CUTOFF_HOURS * 3_600_000).toISOString())}, ${relativeDay(new Date(start - CHANGE_CUTOFF_HOURS * 3_600_000).toISOString()).replace(/^(Today|Tomorrow)$/, (d) => d.toLowerCase())}.`
-              : `Changes close ${CHANGE_CUTOFF_HOURS} hours before the start. For help, contact support from Profile.`}
+              ? `Free to reschedule or cancel until ${formatTime(new Date(start - CHANGE_CUTOFF_MINUTES * 60_000).toISOString())}, ${relativeDay(new Date(start - CHANGE_CUTOFF_MINUTES * 60_000).toISOString()).replace(/^(Today|Tomorrow)$/, (d) => d.toLowerCase())}.`
+              : `Changes close ${CHANGE_CUTOFF_LABEL} before the start. For help, contact support from Profile.`}
           </Text>
         </View>
       ) : null}

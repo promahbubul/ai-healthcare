@@ -284,12 +284,14 @@ export function feeFor(doctor: Doctor, type: ConsultationType) {
   return type === 'video' ? (doctor.videoFee ?? doctor.fee) : doctor.fee;
 }
 
-/** free change of date or cancel until this many hours before the session starts (readme §3.5: cancellation policy) */
-export const CHANGE_CUTOFF_HOURS = 2;
+/** free change of date or cancel until this many minutes before the session starts (backend PATIENT_CHANGE_CUTOFF_MINUTES) */
+export const CHANGE_CUTOFF_MINUTES = 60;
+/** the cutoff in words, for messages */
+export const CHANGE_CUTOFF_LABEL = `${CHANGE_CUTOFF_MINUTES} minutes`;
 
 /** can the patient still reschedule or cancel this appointment? */
 export function canChange(a: Appointment, now = Date.now()) {
-  return a.status === 'confirmed' && new Date(a.startsAt).getTime() - now > CHANGE_CUTOFF_HOURS * 3_600_000;
+  return a.status === 'confirmed' && new Date(a.startsAt).getTime() - now > CHANGE_CUTOFF_MINUTES * 60_000;
 }
 
 /** an unpaid online booking the patient can still pay for */
@@ -384,7 +386,7 @@ export const appointmentsStore = {
   /** move to another session of the same doctor and type: a new serial at the end of it */
   reschedule: (id: string, to: { sessionId: string; day: string }): Appointment | string => {
     const current = appointments.find((a) => a.id === id);
-    if (!current || !canChange(current)) return `Changes are only possible up to ${CHANGE_CUTOFF_HOURS} hours before the session starts.`;
+    if (!current || !canChange(current)) return `Changes are only possible up to ${CHANGE_CUTOFF_LABEL} before the session starts.`;
     const session = findSession(to.sessionId, to.day, current.id);
     if (session && session.doctorId !== current.doctorId) return 'Choose a session of the same doctor.';
     if (session && session.type !== current.type) {
@@ -453,7 +455,7 @@ export const appointmentsStore = {
       }));
       return null;
     }
-    if (!current || !canChange(current)) return `Cancelling is only possible up to ${CHANGE_CUTOFF_HOURS} hours before the session starts.`;
+    if (!current || !canChange(current)) return `Cancelling is only possible up to ${CHANGE_CUTOFF_LABEL} before the session starts.`;
     const paid = current.payment?.status === 'paid';
     replace(id, (a) => ({
       ...a,

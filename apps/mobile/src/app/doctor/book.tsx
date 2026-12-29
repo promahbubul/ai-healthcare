@@ -332,7 +332,7 @@ export default function BookScreen() {
           <PolicyRow icon="account-group-outline" text="Each session takes a set number of patients. When it is full, choose another date or session." />
           <PolicyRow icon="video-outline" text="Online: on the day the app shows which serial is being seen; your Join button turns on when the doctor calls you." />
           <PolicyRow icon="cash" text="Online: pay in the app when you book (bKash, Nagad, Rocket or card); your serial is given once paid. Clinic: pay at the clinic." />
-          <PolicyRow icon="calendar-refresh" text="Free change of date or cancel up to 2 hours before the session starts. A paid online visit is refunded in full." />
+          <PolicyRow icon="calendar-refresh" text="Free change of date or cancel up to 60 minutes before the session starts. A paid online visit is refunded in full." />
         </View>
       </Group>
     </SubScreen>

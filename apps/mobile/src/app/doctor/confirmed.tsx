@@ -128,7 +128,7 @@ export default function BookingConfirmedScreen() {
           <NextStep icon="file-document-outline" text="Keep recent reports ready. You can share them from Records." />
           <NextStep
             icon="calendar-refresh"
-            text={`${serial ? 'Free change of date or cancel up to 2 hours before the session starts.' : 'Free reschedule or cancel up to 2 hours before.'}${appointment.payment?.status === 'paid' ? ' If you cancel in time, the payment is refunded in full.' : ''}`}
+            text={`${serial ? 'Free change of date or cancel up to 60 minutes before the session starts.' : 'Free reschedule or cancel up to 60 minutes before.'}${appointment.payment?.status === 'paid' ? ' If you cancel in time, the payment is refunded in full.' : ''}`}
           />
         </View>
       </Group>
