@@ -97,6 +97,20 @@ source (every approved source feeds the assistant).
 | Roles and permissions | `/admin/roles` | `GET /admin/roles`, `PATCH /admin/roles/:id`, `GET /admin/roles/me` (ADMIN fixed; SUPPORT editable) | new |
 | Clinics | `/admin/clinics` | `GET /admin/clinics`, `PATCH /admin/clinics/:id { status }` | adapt |
 | Audit log | `/admin/audit-logs` | same | ok |
+| SMS & phone codes | `/admin/sms` | `GET/PUT /admin/sms`, `POST /admin/sms/test { phone }` (`settings.manage`; API key and secret stored encrypted, never returned) | new |
+
+### Phone verification and SMS
+
+- Sign-up codes go to the phone number. Until the admin switches SMS on (Admin → SMS & phone codes),
+  the server is in **test mode**: nothing is sent and the code is always `123456`.
+  `POST /auth/register` returns `testCode`, and `GET /config` returns `phoneCodes: { sms: false, testCode }`,
+  so the app shows the code on the OTP screen.
+- The test code works only for sign-up and phone-number change. Password reset by phone is refused in
+  production until SMS is on, so nobody can take over an account with the fixed code.
+- The admin page has presets for BulkSMSBD, Alpha SMS and SSL Wireless, but any HTTP gateway works:
+  URL, GET/POST, form or JSON, parameters and headers with `{to}`, `{message}`, `{apiKey}`,
+  `{apiSecret}`, `{senderId}` and `{id}`. Send a test SMS, then switch SMS on.
+- If the gateway fails, the code is not saved (no resend wait) and the app gets 503.
 
 ## Not built yet
 

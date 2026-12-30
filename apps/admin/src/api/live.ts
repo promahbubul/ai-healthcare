@@ -37,6 +37,9 @@ import type {
   ReviewFlagKind,
   ReviewStatus,
   SetUserStatus,
+  SmsSave,
+  SmsSettings,
+  SmsTestResult,
   VerifyDecision,
 } from './types';
 
@@ -710,3 +713,9 @@ export async function updateTicket(id: string, body: TicketUpdate): Promise<Supp
   if (Object.keys(change).length) await request('patch', `/admin/support/tickets/${enc(id)}`, change);
   return ticket(id);
 }
+
+// ───────── SMS gateway ─────────
+
+export const smsSettings = (): Promise<SmsSettings> => request('get', '/admin/sms');
+export const saveSms = (body: SmsSave): Promise<SmsSettings> => request('put', '/admin/sms', body);
+export const testSms = (phone: string): Promise<SmsTestResult> => request('post', '/admin/sms/test', { phone });

@@ -167,7 +167,7 @@ let pendingRole: Role = 'patient';
 
 // ─────────────── real API helpers ───────────────
 
-/** the identifier the code was sent to (email if given at sign-up, else the phone) */
+/** the identifier the code was sent to (the phone, or the email for an email-only sign-up) */
 let otpIdentifier: string | null = null;
 /** reset flow: the code is checked by the server together with the new password */
 let resetCode: string | null = null;
@@ -416,7 +416,8 @@ export const authStore = {
           role: role === 'doctor' ? 'DOCTOR' : 'PATIENT',
           acceptedTermsVersion: TERMS_VERSION,
         });
-        otpIdentifier = profile.email ?? phone;
+        // the server says where it sent the code: the number (SMS) when one is given
+        otpIdentifier = res.identifier ?? phone;
         set({ phone, mode: 'register', profile, role, otpSentTo: res.verificationSentTo });
         return null;
       } catch (err) {

@@ -13,6 +13,7 @@ import type {
   ModerateReview,
   Permission,
   SetUserStatus,
+  SmsSave,
   SpecialtyInput,
   SystemSettings,
   TemplateInput,
@@ -36,6 +37,7 @@ export const keys = {
   roles: ['roles'] as const,
   flags: ['flags'] as const,
   settings: ['settings'] as const,
+  sms: ['sms'] as const,
   commission: ['commission'] as const,
   payments: ['payments'] as const,
   paymentSummary: ['paymentSummary'] as const,
@@ -55,6 +57,7 @@ export const useIncidents = () => useQuery({ queryKey: keys.incidents, queryFn: 
 export const useTemplates = () => useQuery({ queryKey: keys.templates, queryFn: api.templates });
 export const useRoles = () => useQuery({ queryKey: keys.roles, queryFn: api.roles });
 export const useFlags = () => useQuery({ queryKey: keys.flags, queryFn: api.flags });
+export const useSms = () => useQuery({ queryKey: keys.sms, queryFn: api.sms });
 export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: api.settings });
 export const useCommission = () => useQuery({ queryKey: keys.commission, queryFn: api.commission });
 export const usePayments = () => useQuery({ queryKey: keys.payments, queryFn: api.payments });
@@ -156,6 +159,15 @@ export function useUpdateFlag() {
 export function useSaveSettings() {
   const after = useAfterAction(keys.settings);
   return useMutation({ mutationFn: (v: { settings: SystemSettings; reason: string }) => api.saveSettings(v.settings, v.reason), onSuccess: after });
+}
+
+export function useSaveSms() {
+  const after = useAfterAction(keys.sms);
+  return useMutation({ mutationFn: (body: SmsSave) => api.saveSms(body), onSuccess: after });
+}
+
+export function useTestSms() {
+  return useMutation({ mutationFn: (phone: string) => api.testSms(phone) });
 }
 
 export function useSetCommission() {

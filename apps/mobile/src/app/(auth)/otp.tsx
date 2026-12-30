@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/icon';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { USE_MOCK_API } from '@/lib/api/client';
+import { useAppConfig } from '@/lib/app-config';
 import { authStore, DEMO_OTP, formatBdPhone, useAuth } from '@/lib/auth-store';
 import { radius, spacing } from '@/theme';
 
@@ -17,6 +18,9 @@ export default function OtpScreen() {
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
   const { phone, mode, otpSentTo } = useAuth();
+  // SMS not switched on yet (admin → SMS): new numbers are verified with a fixed code
+  const { phoneTestCode } = useAppConfig();
+  const testCode = USE_MOCK_API ? DEMO_OTP : mode === 'register' ? phoneTestCode : null;
   const copy = {
     login: { step: null, title: 'Enter verification code', button: 'Verify & continue' },
     register: { step: 'Step 2 of 2', title: 'Verify your number', button: 'Verify & create account' },
@@ -154,11 +158,11 @@ export default function OtpScreen() {
           Change number
         </Button>
 
-        {USE_MOCK_API ? (
+        {testCode ? (
           <View style={[styles.demo, { backgroundColor: colors.warningContainer }]}>
             <Icon name="information-outline" size={16} color={colors.onWarning} />
             <Text variant="bodySmall" style={{ color: colors.onWarning }}>
-              Demo mode: SMS is not connected. Use code {DEMO_OTP}.
+              {USE_MOCK_API ? 'Demo mode' : 'Test mode'}: SMS is not connected yet. Use code {testCode}.
             </Text>
           </View>
         ) : null}

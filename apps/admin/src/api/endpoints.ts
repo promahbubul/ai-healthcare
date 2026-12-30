@@ -23,6 +23,9 @@ import type {
   Specialty,
   SpecialtyInput,
   SupportTicket,
+  SmsSave,
+  SmsSettings,
+  SmsTestResult,
   SystemSettings,
   TemplateInput,
   TicketUpdate,
@@ -123,6 +126,9 @@ export const api = {
   flags: (): Promise<FeatureFlag[]> => (USE_MOCK_API ? mm.getFlags() : live.flags()),
   updateFlag: (key: string, body: FlagUpdate): Promise<FeatureFlag> =>
     USE_MOCK_API ? mm.updateFlag(key, body) : live.updateFlag(key, body),
+  sms: (): Promise<SmsSettings> => (USE_MOCK_API ? mm.getSms() : live.smsSettings()),
+  saveSms: (body: SmsSave): Promise<SmsSettings> => (USE_MOCK_API ? mm.saveSms(body) : live.saveSms(body)),
+  testSms: (phone: string): Promise<SmsTestResult> => (USE_MOCK_API ? mm.testSms(phone) : live.testSms(phone)),
   settings: (): Promise<SystemSettings> => (USE_MOCK_API ? mm.getSettings() : live.settings()),
   saveSettings: (body: SystemSettings, reason: string): Promise<SystemSettings> =>
     USE_MOCK_API ? mm.saveSettings(body, reason) : live.saveSettings(body, reason),

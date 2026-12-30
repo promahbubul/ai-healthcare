@@ -397,3 +397,33 @@ export type PaymentSummary = {
   doctors: (PaymentTotals & { doctorId: string; doctorName: string })[];
   pendingRefunds: number;
 };
+
+// ───────── SMS gateway (codes to phone numbers) ─────────
+// TEST: numbers are verified with the fixed code and nothing is sent. SMS: codes go out through the gateway.
+
+export type SmsMode = 'TEST' | 'SMS';
+export type SmsPair = { name: string; value: string };
+export type SmsGateway = {
+  provider: string;
+  method: 'GET' | 'POST';
+  url: string;
+  bodyType: 'FORM' | 'JSON';
+  params: SmsPair[];
+  headers: SmsPair[];
+  /** +8801712345678 (E164), 8801712345678 (COUNTRY) or 01712345678 (LOCAL) */
+  phoneFormat: 'E164' | 'COUNTRY' | 'LOCAL';
+  senderId: string;
+  successContains: string;
+  template: string;
+};
+export type SmsSettings = SmsGateway & {
+  mode: SmsMode;
+  configured: boolean;
+  hasApiKey: boolean;
+  hasApiSecret: boolean;
+  testCode: string;
+  updatedAt: string | null;
+  updatedBy: { id: string; fullName: string } | null;
+};
+export type SmsSave = SmsGateway & { mode: SmsMode; apiKey?: string; apiSecret?: string; clearApiSecret?: boolean; reason: string };
+export type SmsTestResult = { ok: boolean; status: number | null; response: string };

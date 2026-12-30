@@ -38,6 +38,7 @@ const router = createBrowserRouter([
       { path: 'notifications', lazy: () => import('@/pages/TemplatesPage').then((m) => ({ Component: m.TemplatesPage })) },
       { path: 'roles', lazy: () => import('@/pages/RolesPage').then((m) => ({ Component: m.RolesPage })) },
       { path: 'settings', lazy: () => import('@/pages/SettingsPage').then((m) => ({ Component: m.SettingsPage })) },
+      { path: 'sms', lazy: () => import('@/pages/SmsPage').then((m) => ({ Component: m.SmsPage })) },
       { path: 'audit', lazy: () => import('@/pages/AuditLogPage').then((m) => ({ Component: m.AuditLogPage })) },
       { path: '*', lazy: () => import('@/pages/NotFoundPage').then((m) => ({ Component: m.NotFoundPage })) },
     ],

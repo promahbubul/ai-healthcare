@@ -13,6 +13,7 @@ import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 import PeopleAltOutlinedIcon from '@mui/icons-material/PeopleAltOutlined';
 import RateReviewOutlinedIcon from '@mui/icons-material/RateReviewOutlined';
 import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
+import SmsOutlinedIcon from '@mui/icons-material/SmsOutlined';
 import StoreOutlinedIcon from '@mui/icons-material/StoreOutlined';
 import SupportAgentOutlinedIcon from '@mui/icons-material/SupportAgentOutlined';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
@@ -81,6 +82,7 @@ const NAV: { group: string | null; items: NavItem[] }[] = [
     items: [
       { to: '/notifications', need: 'notifications.manage', label: 'Notification templates', icon: <NotificationsOutlinedIcon /> },
       { to: '/settings', need: 'settings.manage', label: 'Feature flags & settings', icon: <TuneOutlinedIcon /> },
+      { to: '/sms', need: 'settings.manage', label: 'SMS & phone codes', icon: <SmsOutlinedIcon /> },
       { to: '/roles', need: 'roles.manage', label: 'Roles & permissions', icon: <AdminPanelSettingsOutlinedIcon /> },
       { to: '/audit', need: 'audit.view', label: 'Audit log', icon: <FactCheckOutlinedIcon /> },
     ],

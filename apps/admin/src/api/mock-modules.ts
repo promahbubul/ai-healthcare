@@ -21,6 +21,9 @@ import type {
   SystemSettings,
   TemplateInput,
   TicketUpdate,
+  SmsSave,
+  SmsSettings,
+  SmsTestResult,
 } from './types';
 
 const stamp = () => new Date().toISOString();
@@ -449,4 +452,54 @@ export async function saveSettings(next: SystemSettings, reason: string): Promis
   settings = { ...next };
   log('settings.updated', 'System settings', `${reason} (changed: ${changed.join(', ') || 'nothing'})`);
   return clone(settings);
+}
+
+// ───────── SMS gateway (demo) ─────────
+
+let sms: SmsSettings = {
+  mode: 'TEST',
+  provider: '',
+  method: 'POST',
+  url: 'https://example.com/send',
+  bodyType: 'FORM',
+  params: [],
+  headers: [],
+  phoneFormat: 'COUNTRY',
+  senderId: '',
+  successContains: '',
+  template: 'Your AI Healthcare code is {code}. It expires in {minutes} minutes. Do not share it.',
+  configured: false,
+  hasApiKey: false,
+  hasApiSecret: false,
+  testCode: '123456',
+  updatedAt: null,
+  updatedBy: null,
+};
+
+export async function getSms(): Promise<SmsSettings> {
+  await wait();
+  return clone(sms);
+}
+
+export async function saveSms(body: SmsSave): Promise<SmsSettings> {
+  await wait();
+  const { apiKey, apiSecret, clearApiSecret, reason, ...rest } = body;
+  if (rest.mode === 'SMS' && !(apiKey || sms.hasApiKey)) throw new Error('Add the API key before turning SMS on');
+  sms = {
+    ...sms,
+    ...rest,
+    configured: true,
+    hasApiKey: sms.hasApiKey || !!apiKey,
+    hasApiSecret: clearApiSecret ? false : sms.hasApiSecret || !!apiSecret,
+    updatedAt: new Date().toISOString(),
+    updatedBy: { id: 'u_admin', fullName: actor() },
+  };
+  log('sms.gateway.changed', rest.provider || 'SMS gateway', reason);
+  return clone(sms);
+}
+
+export async function testSms(phone: string): Promise<SmsTestResult> {
+  await wait(800);
+  if (!sms.configured) throw new Error('Save the gateway settings first');
+  return { ok: false, status: null, response: `Demo mode: nothing was sent to ${phone}. Connect the API to test a real gateway.` };
 }

@@ -59,7 +59,7 @@ export const accountApi = {
     password: string;
     role: 'PATIENT' | 'DOCTOR';
     acceptedTermsVersion: string;
-  }) => apiRequest<{ userId: string; verificationSentTo: string }>('POST', '/auth/register', body),
+  }) => apiRequest<{ userId: string; verificationSentTo: string; identifier?: string; testCode?: string }>('POST', '/auth/register', body),
   verifyOtp: (identifier: string, code: string) => apiRequest<TokenPair>('POST', '/auth/verify-otp', { identifier, code }),
   resendOtp: (identifier: string) => apiRequest<void>('POST', '/auth/resend-otp', { identifier }),
   forgotPassword: (identifier: string) => apiRequest<void>('POST', '/auth/forgot-password', { identifier }),
