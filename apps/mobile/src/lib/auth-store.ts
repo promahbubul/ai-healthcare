@@ -415,6 +415,8 @@ export const authStore = {
           password,
           role: role === 'doctor' ? 'DOCTOR' : 'PATIENT',
           acceptedTermsVersion: TERMS_VERSION,
+          // saved with the account, so they are there even if sign-up is finished later from the login screen
+          ...(role === 'patient' ? { dateOfBirth: toIsoDate(profile.dob), sex: profile.gender } : {}),
         });
         // the server says where it sent the code: the number (SMS) when one is given
         otpIdentifier = res.identifier ?? phone;
@@ -473,13 +475,6 @@ export const authStore = {
       try {
         const tokens = await accountApi.verifyOtp(otpIdentifier, code);
         await saveTokens(tokens);
-        // date of birth and gender are not part of sign-up on the server: save them on the new profile
-        const reg = state.profile;
-        if (reg && state.role === 'patient') {
-          await accountApi
-            .updatePatient({ dateOfBirth: toIsoDate(reg.dob), sex: reg.gender })
-            .catch(() => undefined); // they can add it later in Edit profile
-        }
         otpIdentifier = null;
         return await loadAccount();
       } catch (err) {
